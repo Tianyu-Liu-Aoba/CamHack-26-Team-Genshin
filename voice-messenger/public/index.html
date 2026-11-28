@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4efe7" />
+    <title>Parlour — messages in another voice</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <section class="auth-screen" id="auth-screen">
+      <div class="auth-card">
+        <a class="brand auth-brand" href="#"><span class="brand-mark">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
+        <p class="eyebrow">A LITTLE OUT OF TIME</p>
+        <h1 id="auth-title">Come in and make yourself at home.</h1>
+        <p class="auth-description">A message is only the beginning. Choose a voice, gather your friends, and let the conversation wander through time.</p>
+        <form id="auth-form">
+          <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="32" required placeholder="Your name in the parlour" /></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" minlength="10" required placeholder="At least 10 characters" /></label>
+          <button class="auth-submit" type="submit" id="auth-submit">Sign in <span>→</span></button>
+        </form>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <p class="auth-switch-copy"><span id="auth-switch-label">New to the parlour?</span> <button id="auth-switch" type="button">Create an account</button></p>
+        <p class="auth-first-admin" id="auth-first-admin">The first account created on this server becomes its administrator.</p>
+      </div>
+      <div class="auth-art" aria-hidden="true"><div class="auth-sun"></div><span class="auth-orbit orbit-a"></span><span class="auth-orbit orbit-b"></span><span class="auth-letter">P</span><span class="auth-art-caption">VERONA · VIENNA · EVERYWHERE</span></div>
+    </section>
+    <div class="app-frame hidden" id="app-frame">
+      <aside class="rail">
+        <a class="brand" href="#" aria-label="Parlour home">
+          <span class="brand-mark">P</span>
+          <span class="brand-name">parlour<span class="brand-period">.</span></span>
+        </a>
+
+        <nav class="primary-nav" aria-label="Main navigation">
+          <button class="nav-item active" data-page="chats" aria-current="page">
+            <span class="nav-icon">◷</span><span>Chats</span><span class="nav-count">3</span>
+          </button>
+          <button class="nav-item" data-page="personas"><span class="nav-icon">✳</span><span>Personas</span></button>
+          <button class="nav-item hidden" data-page="admin"><span class="nav-icon">⌘</span><span>Admin</span></button>
+        </nav>
+
+        <div class="rail-divider"></div>
+        <div class="section-label">YOUR ROOMS <button class="icon-button tiny" aria-label="Create a room" title="Create a room">＋</button></div>
+        <div class="room-list">
+          <button class="room-pill selected"><span class="room-dot violet"></span>All conversations</button>
+          <button class="room-pill"><span class="room-dot gold"></span>Favourites</button>
+        </div>
+
+        <div class="rail-spacer"></div>
+        <div class="connection-state"><span class="connection-dot"></span><span>Local network demo</span></div>
+        <button class="profile-button">
+          <span class="avatar avatar-you">A</span>
+          <span class="profile-copy"><strong>Alex Morgan</strong><small>Online now</small></span>
+          <span class="profile-menu">···</span>
+        </button>
+      </aside>
+
+      <aside class="inbox">
+        <div class="inbox-heading">
+          <div><p class="eyebrow">GOOD EVENING, ALEX</p><h1>Your conversations</h1></div>
+          <button class="icon-button new-chat" title="New conversation" aria-label="New conversation">＋</button>
+        </div>
+        <label class="search-box"><span>⌕</span><input type="search" placeholder="Find a conversation" /><kbd>⌘ K</kbd></label>
+        <div class="filter-row"><button class="filter-chip active">All <span>3</span></button><button class="filter-chip">Unread</button><button class="filter-chip">Groups</button></div>
+
+        <div class="conversation-list" id="conversation-list">
+          <button class="conversation-card selected" data-chat="salon">
+            <span class="chat-avatar group-avatar avatar-violet"><i>J</i><i>M</i><i>A</i></span>
+            <span class="conversation-copy"><span class="conversation-top"><strong>The Salon</strong><time>4:42 PM</time></span><span class="conversation-bottom"><span class="persona-dots"><i></i><i></i><i></i></span><span class="last-message">Juliet: The moon is a quiet witness…</span></span></span>
+          </button>
+          <button class="conversation-card" data-chat="elise">
+            <span class="chat-avatar avatar-rose">E</span>
+            <span class="conversation-copy"><span class="conversation-top"><strong>Elise Laurent</strong><time>2:18 PM</time></span><span class="conversation-bottom"><span class="persona-tag">✳ Austen</span><span class="last-message">A most agreeable suggestion.</span></span></span>
+            <span class="unread-dot"></span>
+          </button>
+          <button class="conversation-card" data-chat="club">
+            <span class="chat-avatar group-avatar avatar-sage"><i>W</i><i>B</i><i>+</i></span>
+            <span class="conversation-copy"><span class="conversation-top"><strong>Wednesday Club</strong><time>Yesterday</time></span><span class="conversation-bottom"><span class="persona-tag">✳ Mixed voices</span><span class="last-message">We shall meet at the usual hour.</span></span></span>
+          </button>
+        </div>
+
+        <div class="inbox-note"><span class="note-star">✦</span><span><strong>Say it in a different time.</strong><br />Your words, recast in a voice of their own.</span></div>
+      </aside>
+
+      <main class="chat-view">
+        <header class="chat-header">
+          <div class="chat-heading">
+            <span class="chat-avatar group-avatar avatar-violet small"><i>J</i><i>M</i><i>A</i></span>
+            <div><div class="title-line"><h2 id="chat-title">The Salon</h2><span class="member-count">3 members</span></div><div class="chat-subtitle"><span class="presence-dot"></span><span id="chat-subtitle">A lively gathering across the centuries</span></div></div>
+          </div>
+          <div class="header-actions"><button class="header-button"><span>♧</span> Members</button><button class="icon-button" aria-label="Conversation details">ⓘ</button><button class="icon-button" aria-label="More options">···</button></div>
+        </header>
+
+        <div class="demo-banner"><span class="sparkle">✦</span><span><strong>Preview mode</strong> · Sample conversations for the first interface pass.</span><button class="banner-close" aria-label="Dismiss">×</button></div>
+
+        <section class="message-stream" id="message-stream" aria-label="Messages">
+          <div class="day-divider"><span></span><time>Today, 4:30 PM</time><span></span></div>
+          <div class="system-note"><span class="system-icon">✧</span><span>You opened the doors of <strong>The Salon</strong></span></div>
+
+          <article class="message-row received">
+            <span class="message-avatar avatar-rose">J</span>
+            <div class="message-content"><div class="message-meta"><strong>Juliet Capulet</strong><span class="voice-label">✳ The Star-Crossed</span><time>4:33 PM</time></div><button class="message-bubble" data-original="It's a lovely night out." title="Click to reveal the original">The night is young, and every star seems to keep our secret.</button></div>
+          </article>
+          <article class="message-row received">
+            <span class="message-avatar avatar-sage">M</span>
+            <div class="message-content"><div class="message-meta"><strong>Mr. Darcy</strong><span class="voice-label">✳ Regency Reserve</span><time>4:35 PM</time></div><button class="message-bubble" data-original="This gathering is nicer than I expected." title="Click to reveal the original">I confess, the company has proved more agreeable than I anticipated.</button></div>
+          </article>
+          <article class="message-row sent">
+            <div class="message-content"><div class="message-meta"><time>4:38 PM</time><span class="voice-label">✳ Your selected voice</span><strong>You</strong></div><button class="message-bubble own" data-original="We should get dinner soon." title="Click to reveal the original">I think we should get dinner before it gets too late.</button></div>
+            <span class="message-avatar avatar-you">A</span>
+          </article>
+          <article class="message-row received">
+            <span class="message-avatar avatar-gold">B</span>
+            <div class="message-content"><div class="message-meta"><strong>Ludwig van Beethoven</strong><span class="voice-label">✳ The Tempestuous</span><time>4:40 PM</time></div><button class="message-bubble">Dinner! A glorious movement in the symphony of an evening. ♫</button></div>
+          </article>
+          <article class="message-row received">
+            <span class="message-avatar avatar-rose">J</span>
+            <div class="message-content"><div class="message-meta"><strong>Juliet Capulet</strong><span class="voice-label">✳ The Star-Crossed</span><time>4:42 PM</time></div><button class="message-bubble">Then let us go, before the moon grows jealous of our company.</button></div>
+          </article>
+        </section>
+
+        <div class="composer-wrap">
+          <div class="composer-context"><span class="context-icon">✳</span><span>Your words will be rewritten in <strong id="selected-voice-label">The Star-Crossed</strong></span><button class="change-voice" id="change-voice">Change</button><label class="intensity-inline">Intensity<select id="intensity-select"><option value="light">Light</option><option value="medium" selected>Medium</option><option value="heavy">Heavy</option></select></label></div>
+          <form class="composer" id="composer">
+            <textarea id="message-input" rows="1" placeholder="Write something in your own words…" aria-label="Write a message"></textarea>
+            <div class="composer-footer"><div class="composer-tools"><button type="button" class="tool-button" title="Add a reaction">☺</button><button type="button" class="tool-button" title="Attach a file">＋</button><span class="input-hint">Your original stays yours.</span></div><button class="send-button" type="submit"><span>Send in voice</span><span class="send-arrow">↑</span></button></div>
+          </form>
+          <div class="composer-footnote">The rewritten message appears when it is ready. Click any message to see the original.</div>
+        </div>
+      </main>
+
+      <aside class="details-panel">
+        <div class="details-top"><span class="eyebrow">YOUR VOICE</span><button class="icon-button" aria-label="Close details">×</button></div>
+        <div class="persona-art persona-juliet"><span class="art-orbit orbit-one"></span><span class="art-orbit orbit-two"></span><span class="art-monogram">J</span><span class="art-caption">VERONA · 1590s</span></div>
+        <div class="persona-details"><div class="persona-title-row"><div><p class="eyebrow">SELECTED FOR THIS ROOM</p><h3 id="persona-name">The Star-Crossed</h3></div><button class="icon-button star-button" aria-label="Favourite persona">☆</button></div><p class="persona-desc" id="persona-description">Lyrical, ardent, and full of moonlit metaphors. Every feeling arrives as if it were the first.</p><div class="persona-origin"><span class="origin-icon">⌖</span><span><strong>Juliet Capulet</strong><small>Verona, Italy · Renaissance</small></span></div><button class="outline-button" id="open-personas">Choose a different voice <span>↗</span></button></div>
+
+        <div class="panel-divider"></div>
+        <div class="room-members" id="room-members"><div class="section-heading"><span class="eyebrow">IN THE ROOM</span><button class="text-button">See all</button></div><div class="member-row"><span class="member-avatar avatar-you">A</span><span><strong>You</strong><small>The Star-Crossed</small></span><span class="member-status online"></span></div><div class="member-row"><span class="member-avatar avatar-rose">J</span><span><strong>Juliet Capulet</strong><small>The Star-Crossed</small></span><span class="member-status online"></span></div><div class="member-row"><span class="member-avatar avatar-sage">M</span><span><strong>Mr. Darcy</strong><small>Regency Reserve</small></span><span class="member-status"></span></div></div>
+
+        <div class="panel-divider"></div>
+        <button class="future-feature"><span class="future-icon">✧</span><span><strong>Set the scene</strong><small>Era-inspired backgrounds are on the horizon.</small></span><span class="future-arrow">→</span></button>
+      </aside>
+    </div>
+    <section class="admin-modal hidden" id="admin-modal" aria-label="Administration console">
+      <div class="admin-card">
+        <header class="admin-heading"><div><p class="eyebrow">PARLOUR CONTROL ROOM</p><h2>Administration</h2></div><button class="icon-button" id="admin-close" aria-label="Close administration">×</button></header>
+        <div class="admin-grid">
+          <section class="admin-section api-section"><div class="admin-section-title"><div><p class="eyebrow">MODEL CONNECTIONS</p><h3>Add a provider</h3></div><span class="admin-count" id="provider-count">0 connected</span></div>
+            <form id="provider-form" class="provider-form">
+              <label>Display name<input name="name" required placeholder="DeepSeek" /></label>
+              <label>Compatible API base URL<input name="base_url" type="url" required placeholder="https://api.deepseek.com/v1" /></label>
+              <label>Model name<input name="model" required placeholder="deepseek-chat" /></label>
+              <label>API key<input name="api_key" type="password" required autocomplete="off" placeholder="Paste your provider key" /></label>
+              <div class="cost-fields"><label>Input cost / 1M tokens<input name="input_cost_million" type="number" min="0" step="0.0001" value="0" /></label><label>Output cost / 1M tokens<input name="output_cost_million" type="number" min="0" step="0.0001" value="0" /></label></div>
+              <button class="send-button provider-submit" type="submit">Save connection <span class="send-arrow">＋</span></button>
+            </form>
+            <div id="provider-list" class="admin-list"></div>
+          </section>
+          <section class="admin-section usage-section"><div class="admin-section-title"><div><p class="eyebrow">ACTIVITY</p><h3>AI usage</h3></div><button class="text-button" id="refresh-admin">Refresh</button></div><div id="usage-summary" class="usage-summary"></div><div id="usage-breakdowns"></div></section>
+          <section class="admin-section users-section"><div class="admin-section-title"><div><p class="eyebrow">ACCESS</p><h3>Accounts</h3></div></div><div id="admin-users" class="admin-list"></div></section>
+          <section class="admin-section shared-section"><div class="admin-section-title"><div><p class="eyebrow">COMMUNITY LIBRARY</p><h3>Shared personas</h3></div></div><div id="admin-personas" class="admin-list"></div></section>
+        </div>
+      </div>
+    </section>
+    <input type="file" id="persona-file" accept=".md,text/markdown,text/plain" hidden />
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
