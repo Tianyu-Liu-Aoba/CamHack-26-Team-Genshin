@@ -792,6 +792,19 @@ async fn send_message(
     let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
         .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
+    let request_time = now();
+    let after_conversation_pause = if persona.name.eq_ignore_ascii_case("Gandalf") {
+        let last_activity = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT MAX(created_at) FROM messages WHERE conversation_id=?",
+        )
+        .bind(&conversation_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+        last_activity.is_some_and(|last| request_time.saturating_sub(last) >= 3600)
+    } else {
+        false
+    };
     let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
         .fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("No AI provider is configured. Ask an admin to add one."))?;
@@ -882,6 +895,13 @@ async fn send_message(
                     ));
                 }
             };
+            let rewritten = apply_persona_easter_egg(
+                &persona.name,
+                &original,
+                &rewritten,
+                request_time,
+                after_conversation_pause,
+            );
             (rewritten, input_tokens, output_tokens)
         }
         Err(error) => {
@@ -954,6 +974,343 @@ fn parse_rewrite(payload: &Value, original: &str) -> Result<String, &'static str
         .filter(|text| !text.trim().is_empty())
         .map(str::to_owned)
         .ok_or("The model returned an empty rewrite. Your draft is still here.")
+}
+
+fn apply_persona_easter_egg(
+    persona_name: &str,
+    original: &str,
+    rewritten: &str,
+    timestamp: i64,
+    after_conversation_pause: bool,
+) -> String {
+    if rewritten.trim() == original.trim() {
+        return rewritten.to_owned();
+    }
+
+    let persona = normalize_trigger_text(persona_name);
+    let source = normalize_trigger_text(original);
+    let has = |phrase: &str| contains_trigger(&source, phrase);
+
+    if persona == "julius caesar" && (has("i came i saw i conquered") || has("veni vidi vici")) {
+        return append_easter_egg(rewritten, "veni, vidi, vici");
+    }
+
+    if persona == "sherlock holmes" {
+        if has("221b") || has("elementary") || has("watson") {
+            return append_easter_egg(rewritten, "Case 221B, clue noted.");
+        }
+        if has("watched") || has("missing") || has("cant explain") || has("can t explain") {
+            return append_easter_egg(
+                rewritten,
+                "The answer is elementary—if one notices the obvious.",
+            );
+        }
+    }
+
+    if persona == "gandalf" && after_conversation_pause {
+        return append_easter_egg(rewritten, "A wizard arrives precisely when it is needed.");
+    }
+
+    if persona == "jane austen" && (has("dating") || has("proposal") || has("marriage")) {
+        return append_easter_egg(rewritten, "—a matter of some interest in society.");
+    }
+
+    let help_request = has("help me")
+        || has("help us")
+        || has("help with")
+        || has("can you help")
+        || has("could you help")
+        || has("please help")
+        || (original.contains('?') && has("help"));
+    if persona == "machiavelli"
+        && (help_request
+            || has("you are great")
+            || has("you re great")
+            || has("you are brilliant")
+            || has("you re brilliant")
+            || has("you are wonderful")
+            || has("you re wonderful")
+            || has("you are excellent")
+            || has("you re excellent"))
+    {
+        return append_easter_egg(rewritten, "in the interest of prudence.");
+    }
+
+    if persona == "dracula" && timestamp.rem_euclid(86_400) < 3_600 {
+        return append_easter_egg(rewritten, "if you value the night.");
+    }
+
+    if persona == "abraham lincoln" && has("long time") {
+        let trimmed = rewritten.trim_start();
+        if normalize_trigger_text(trimmed).starts_with("it has been many a long moment") {
+            return trimmed.to_owned();
+        }
+        return format!("It has been many a long moment… {trimmed}");
+    }
+
+    if persona == "william shakespeare" && (has("goodbye") || has("farewell") || has("leave")) {
+        return append_easter_egg(rewritten, "Tomorrow and tomorrow, in shorter terms.");
+    }
+
+    let has_negation = [
+        "not",
+        "no",
+        "never",
+        "cannot",
+        "can t",
+        "don t",
+        "dont",
+        "isn t",
+        "aren t",
+        "wasn t",
+        "weren t",
+        "doesn t",
+        "didn t",
+        "hasn t",
+        "haven t",
+        "hadn t",
+        "won t",
+        "wouldn t",
+        "shouldn t",
+        "couldn t",
+        "mustn t",
+        "mightn t",
+        "neither",
+    ]
+    .iter()
+    .any(|phrase| has(phrase));
+
+    if persona == "winston churchill"
+        && !has_negation
+        && (has("keep going")
+            || has("persist")
+            || has("try")
+            || has("effort")
+            || has("continue")
+            || has("give up"))
+    {
+        return append_easter_egg(rewritten, "we shall proceed.");
+    }
+
+    if persona == "confucian" && has("thank you") {
+        return append_easter_egg(
+            rewritten,
+            "Courtesy answered with sincerity completes the exchange.",
+        );
+    }
+
+    if (persona == "donald trump" || persona == "trump") && !has_negation {
+        if has("good") || has("great") || has("excellent") || has("best") {
+            return append_easter_egg(rewritten, "the greatest.");
+        }
+        if has("bad") || has("terrible") || has("awful") || has("disaster") {
+            return append_easter_egg(rewritten, "a disaster—possibly the best one.");
+        }
+    }
+
+    if persona == "dmitri fyodorovich karamazov" {
+        let opposing_claims = (has("i love") && has("i hate"))
+            || (has("i want") && has("i don t want"))
+            || (has("i do") && has("i don t"))
+            || (has("is true") && has("is false"))
+            || has("yes but no")
+            || has("no but yes");
+        if opposing_claims {
+            return append_easter_egg(rewritten, "and yet, perhaps, both are true.");
+        }
+    }
+
+    rewritten.to_owned()
+}
+
+fn normalize_trigger_text(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn contains_trigger(normalized_text: &str, phrase: &str) -> bool {
+    let phrase = normalize_trigger_text(phrase);
+    format!(" {normalized_text} ").contains(&format!(" {phrase} "))
+}
+
+fn append_easter_egg(rewritten: &str, suffix: &str) -> String {
+    let trimmed = rewritten.trim_end();
+    let normalized_rewritten = normalize_trigger_text(trimmed);
+    let normalized_suffix = normalize_trigger_text(suffix);
+    if normalized_rewritten.ends_with(&normalized_suffix) {
+        return trimmed.to_owned();
+    }
+    format!("{trimmed} — {suffix}")
+}
+
+#[cfg(test)]
+mod easter_egg_tests {
+    use super::apply_persona_easter_egg;
+
+    #[test]
+    fn adds_caesar_triumph_once() {
+        let result = apply_persona_easter_egg(
+            "Julius Caesar",
+            "I came, I saw, I conquered",
+            "The task is complete.",
+            12_000,
+            false,
+        );
+        assert_eq!(result, "The task is complete. — veni, vidi, vici");
+        let duplicate = apply_persona_easter_egg(
+            "Julius Caesar",
+            "veni vidi vici",
+            "The report ends: veni, vidi, vici",
+            12_000,
+            false,
+        );
+        assert_eq!(duplicate, "The report ends: veni, vidi, vici");
+    }
+
+    #[test]
+    fn sherlock_has_separate_case_and_deduction_triggers() {
+        let case = apply_persona_easter_egg(
+            "Sherlock Holmes",
+            "221B was mentioned.",
+            "The address was mentioned.",
+            12_000,
+            false,
+        );
+        assert_eq!(case, "The address was mentioned. — Case 221B, clue noted.");
+        let deduction = apply_persona_easter_egg(
+            "Sherlock Holmes",
+            "Something is missing.",
+            "A detail is absent.",
+            12_000,
+            false,
+        );
+        assert!(deduction.ends_with("The answer is elementary—if one notices the obvious."));
+    }
+
+    #[test]
+    fn time_and_conversation_triggers_are_gated() {
+        let gandalf =
+            apply_persona_easter_egg("Gandalf", "I am here.", "I have arrived.", 12_000, true);
+        assert!(gandalf.ends_with("A wizard arrives precisely when it is needed."));
+        let no_pause =
+            apply_persona_easter_egg("Gandalf", "I am here.", "I have arrived.", 12_000, false);
+        assert_eq!(no_pause, "I have arrived.");
+        let dracula_midnight =
+            apply_persona_easter_egg("Dracula", "Hello.", "Good evening.", 1_800, false);
+        assert!(dracula_midnight.ends_with("if you value the night."));
+        let dracula_noon =
+            apply_persona_easter_egg("Dracula", "Hello.", "Good evening.", 43_200, false);
+        assert_eq!(dracula_noon, "Good evening.");
+    }
+
+    #[test]
+    fn adds_requested_textual_triggers() {
+        let cases = [
+            (
+                "Jane Austen",
+                "The proposal was unexpected.",
+                "The offer was unexpected.",
+                "a matter of some interest in society.",
+            ),
+            (
+                "Machiavelli",
+                "Could you help me?",
+                "Might you assist me?",
+                "in the interest of prudence.",
+            ),
+            (
+                "Abraham Lincoln",
+                "It has been a long time.",
+                "A great while has passed.",
+                "It has been many a long moment…",
+            ),
+            (
+                "William Shakespeare",
+                "Goodbye for now.",
+                "Farewell for now.",
+                "Tomorrow and tomorrow, in shorter terms.",
+            ),
+            (
+                "Winston Churchill",
+                "Keep going.",
+                "Continue.",
+                "we shall proceed.",
+            ),
+            (
+                "Confucian",
+                "Thank you.",
+                "I am grateful.",
+                "Courtesy answered with sincerity completes the exchange.",
+            ),
+            (
+                "Donald Trump",
+                "That was good.",
+                "That was fine.",
+                "the greatest.",
+            ),
+            (
+                "Dmitri Fyodorovich Karamazov",
+                "I love it, and I hate it.",
+                "I adore it, yet I despise it.",
+                "and yet, perhaps, both are true.",
+            ),
+        ];
+        for (persona, original, rewritten, expected) in cases {
+            let result = apply_persona_easter_egg(persona, original, rewritten, 12_000, false);
+            assert!(
+                result.contains(expected),
+                "{persona} did not add its Easter egg: {result}"
+            );
+        }
+    }
+
+    #[test]
+    fn serious_messages_are_not_modified() {
+        let original = "I am afraid and need help.";
+        let result = apply_persona_easter_egg("Machiavelli", original, original, 1_800, true);
+        assert_eq!(result, original);
+    }
+
+    #[test]
+    fn skips_unrelated_and_negated_triggers() {
+        let unrelated = apply_persona_easter_egg(
+            "Machiavelli",
+            "Please send the file.",
+            "Send the file.",
+            12_000,
+            false,
+        );
+        assert_eq!(unrelated, "Send the file.");
+
+        let negated_churchill = apply_persona_easter_egg(
+            "Winston Churchill",
+            "We won't give up.",
+            "We shall not surrender.",
+            12_000,
+            false,
+        );
+        assert_eq!(negated_churchill, "We shall not surrender.");
+
+        let negated_trump = apply_persona_easter_egg(
+            "Donald Trump",
+            "It isn't good.",
+            "It is not good.",
+            12_000,
+            false,
+        );
+        assert_eq!(negated_trump, "It is not good.");
+    }
 }
 
 fn provider_error_cause(status: u16, body: &str) -> String {

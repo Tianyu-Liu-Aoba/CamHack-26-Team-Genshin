@@ -44,6 +44,20 @@ Use **Remove** in **AI providers** to remove a model connection and its saved ke
 
 Everyday apologies can use the selected voice with gentle phrasing. Messages involving emergencies, bereavement, self-harm, or comparably serious situations keep their original wording. If the provider reports that it cut off its response, Parlour leaves the draft in the composer and sends nothing.
 
+Persona Easter eggs appear when messages meet specific triggers:
+
+- Julius Caesar adds “veni, vidi, vici” when the original contains “I came, I saw, I conquered” or “veni vidi vici”.
+- Sherlock Holmes adds a deduction for “watched”, “missing”, or “can’t explain”; “221B”, “elementary”, or “Watson” reveals a case-file clue.
+- Gandalf gets a grand entrance after an hour without messages in that conversation.
+- Jane Austen reacts to “dating”, “proposal”, or “marriage”; Machiavelli to help requests or direct praise.
+- Dracula gets a midnight sign-off from 00:00 to 00:59 UTC.
+- Abraham Lincoln opens with “It has been many a long moment…” when the original says “long time”.
+- Shakespeare adds a farewell for “goodbye”, “farewell”, or “leave”; Churchill adds “we shall proceed” to unnegated persistence messages.
+- Confucian adds a courtesy note to “thank you”; Donald Trump adds a superlative to positive or negative descriptions.
+- Dmitri adds an unresolved ending when the message contains an explicit pair of conflicting claims.
+
+These are applied only to rewritten, non-serious messages. Serious messages remain unchanged.
+
 The server combines each persona's voice notes with the shared rewriting rules, glossary, and output format in [prompts/persona-template.md](prompts/persona-template.md). The Obsidian vault has a [voice notes example](<../CamHack 26 Out of Sync/Personas/trump.md>) and the [Build Brief](<../CamHack 26 Out of Sync/App/Build Brief.md>).
 
 The icon font is a locally hosted [Google Material Symbols](https://developers.google.com/fonts/docs/material_symbols) subset. Its license is in [public/material-symbols.LICENSE.txt](public/material-symbols.LICENSE.txt).
