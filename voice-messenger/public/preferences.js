@@ -15,6 +15,8 @@ function defaultPreferences() {
     textSize: "default",
     reduceMotion: false,
     send: "enter",
+    chatBackgrounds: {},
+    chatOrganization: {},
     keys: Object.fromEntries(Object.entries(shortcuts).map(([id, binding]) => [id, binding.key])),
   };
 }

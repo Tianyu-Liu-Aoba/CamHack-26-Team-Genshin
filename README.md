@@ -34,4 +34,5 @@ Accounts, chats, and provider settings are stored in `voice-messenger/data/parlo
 | [App README](voice-messenger/README.md) | Run instructions, troubleshooting, and day-to-day use |
 | [Prototype 1.0 implementation record](<CamHack 26 Out of Sync/App/Prototype 1.0.md>) | Delivered features, data flow, verification, and deferred work |
 | [Build Brief](<CamHack 26 Out of Sync/App/Build Brief.md>) | Product decisions and requirements from the Obsidian vault |
+| [Chat background research](<CamHack 26 Out of Sync/App/Chat Background Research.md>) | Background choices, shipped artwork credits, and a generation plan |
 | [Voice prompt template](voice-messenger/prompts/persona-template.md) | Shared rewrite rules and the response format |

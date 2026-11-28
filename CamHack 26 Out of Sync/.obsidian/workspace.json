@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Personas/confusian.md",
+                "file": "App/Ideas.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "confusian"
+              "title": "Ideas"
             }
           }
         ]
@@ -188,9 +188,13 @@
       "bases:Create new base": false
     }
   },
-  "active": "ebdb71168a4aa27c",
+  "active": "cdb0d0ec5b05c6c5",
   "lastOpenFiles": [
+    "App/Chat Background Research.md",
+    "Easter eggs.md",
+    "App/Build Brief.md",
     "App/Prototype 1.0.md",
+    "Personas/confusian.md",
     "Personas/trump.md",
     "Personas/Yoda.md",
     "Personas/Winston Churchill.md",
@@ -205,13 +209,11 @@
     "Personas/Dracula.md",
     "Personas/Dmitri Fyodorovich Karamazov.md",
     "Personas/Abraham Lincoln.md",
-    "Personas/confusian.md",
     "Personas/00 Example persona.md.md",
     "App/Ideas.md",
     "Confusian.md",
     "App",
     "Personas",
-    "Example Persona.md.md",
-    "App/Build Brief.md"
+    "Example Persona.md.md"
   ]
 }

@@ -14,6 +14,8 @@ const intensitySlider = voiceIntensity.querySelector("input");
 const intensityLevels = ["light", "medium", "heavy"];
 const chatView = document.querySelector(".chat-view");
 const chatHeader = document.querySelector(".chat-header");
+const backgroundOptions = [...document.querySelectorAll('input[name="chat-background"]')];
+const wallpapersByVoice = new Map([["roman", "roman"], ["ink", "ink"], ["music", "vienna"]]);
 const utilityPages = {
   "/settings": document.querySelector("#settings-page"),
   "/marketplace": document.querySelector("#marketplace-page"),
@@ -58,6 +60,7 @@ function renderSidebars() {
     appFrame.classList.toggle(id + "-closed", !expanded);
   }
   const drawerVisible = compactLayout.matches && Boolean(openDrawer);
+  if (document.querySelector("#conversations-sidebar").hidden) closeChatMenu();
   sidebarBackdrop.hidden = !drawerVisible;
   messageStream.inert = drawerVisible;
   document.querySelector("#composer-wrap").inert = drawerVisible;
@@ -131,6 +134,7 @@ function setPage(path, { push = true, focus = false } = {}) {
     else link.removeAttribute("aria-current");
   }
   if (path === "/marketplace") renderMarketplace();
+  if (path === "/") renderChatBackground();
   renderSidebars();
   if (focus) utilityPages[path]?.querySelector("h1").focus();
 }
@@ -239,6 +243,9 @@ function showIntensity(index) {
 function renderPersona(persona, intensity = "medium") {
   const pending = Boolean(activeConversation?.personaPending);
   document.querySelector("#voice-label").textContent = persona?.name ?? "Choose voice";
+  if (persona?.appearance) voiceSwitch.dataset.personaAppearance = persona.appearance;
+  else delete voiceSwitch.dataset.personaAppearance;
+  renderChatBackground();
   const intensityLabel = document.querySelector("#intensity-label");
   intensityLabel.textContent = intensity;
   intensityLabel.hidden = !persona;
@@ -289,6 +296,7 @@ function renderVoiceOptions() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "voice-option";
+    if (persona.appearance) button.dataset.personaAppearance = persona.appearance;
     button.disabled = Boolean(activeConversation?.personaPending);
     const selected = activeConversation?.persona?.id === persona.id;
     button.setAttribute("aria-pressed", String(selected));
@@ -358,6 +366,7 @@ function renderMarketplace() {
   for (const persona of matches) {
     const card = document.createElement("article");
     card.className = "persona-card";
+    if (persona.appearance) card.dataset.personaAppearance = persona.appearance;
     const mark = document.createElement("span");
     mark.className = "persona-mark";
     mark.setAttribute("aria-hidden", "true");
@@ -382,6 +391,15 @@ function renderMarketplace() {
     visibility.className = "chip";
     visibility.textContent = persona.owner_id === null ? "Starter" : persona.visibility === "private" ? "Private" : "Shared";
     footer.append(visibility);
+    if (persona.easter_egg) {
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "outline-button";
+      play.textContent = "Play Easter egg";
+      play.setAttribute("aria-label", "Play Easter egg for " + persona.name);
+      play.addEventListener("click", () => openEasterEgg(persona.easter_egg));
+      footer.append(play);
+    }
     if (activeConversation) {
       const useVoice = document.createElement("button");
       useVoice.type = "button";
@@ -431,34 +449,72 @@ let conversations = [];
 async function loadConversations(openId) {
   const result = await api("/conversations");
   conversations = result.conversations;
-  const chat = conversations.find((item) => item.id === openId) ?? conversations[0];
+  if (openId) showingArchivedChats = false;
+  const chat = conversations.find((item) => item.id === openId) ?? visibleConversations()[0];
   if (chat) {
     await openConversation(chat);
   } else {
-    renderConversationDetails(null);
-    const empty = setEmptyMessage("No conversations");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "outline-button";
-    button.textContent = "New conversation";
-    button.addEventListener("click", createConversation);
-    empty.append(button);
+    clearActiveConversation();
   }
 }
 
+function clearActiveConversation() {
+  activeConversation = undefined;
+  messageSnapshot = undefined;
+  expandedOriginals = new Set();
+  voiceSwitch.open = false;
+  document.querySelector("#chat-title").textContent = "Chats";
+  document.querySelector("#composer-wrap").hidden = true;
+  renderConversationDetails(null);
+  renderPersona(null);
+  renderConversations();
+  const empty = setEmptyMessage(conversations.length ? "No conversation selected" : "No conversations");
+  if (conversations.length) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "outline-button";
+  button.textContent = "New conversation";
+  button.addEventListener("click", createConversation);
+  empty.append(button);
+}
+
 function renderConversations() {
+  closeChatMenu();
   conversationList.replaceChildren();
-  for (const chat of conversations) {
+  archiveToggle.hidden = !showingArchivedChats && !conversations.some((chat) => chatOrganization(chat).archived);
+  archiveToggle.textContent = showingArchivedChats ? "Back to inbox" : "Archived chats";
+  archiveToggle.setAttribute("aria-pressed", String(showingArchivedChats));
+  for (const chat of visibleConversations()) {
+    const entry = document.createElement("div");
+    entry.className = "conversation-entry";
+    const state = chatOrganization(chat);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "conversation-card";
     button.textContent = chat.title || "Conversation";
+    button.toggleAttribute("data-pinned", Boolean(state.pinned));
+    button.toggleAttribute("data-unread", Boolean(state.unread));
+    if (state.unread) button.setAttribute("aria-label", button.textContent + " (unread)");
     if (activeConversation?.id === chat.id) button.setAttribute("aria-current", "true");
     button.addEventListener("click", () => {
+      if (chatOrganization(chat).unread) updateChatOrganization(chat, { unread: false });
       closeDrawer();
       openConversation(chat);
     });
-    conversationList.append(button);
+    const trigger = makeChatMenuTrigger(chat);
+    entry.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+      openChatMenu(chat, trigger, point);
+    });
+    entry.addEventListener("keydown", (event) => {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        openChatMenu(chat, trigger);
+      }
+    });
+    entry.append(button, trigger);
+    conversationList.append(entry);
   }
 }
 
@@ -505,6 +561,30 @@ function renderConversationDetails(chat) {
   document.querySelector("#room-members").replaceChildren(...members);
 }
 
+function renderChatBackground() {
+  const chat = activeConversation;
+  const preference = preferences.chatBackgrounds?.[chat?.id];
+  const selected = backgroundOptions.find((option) => option.value === preference) ?? backgroundOptions[0];
+  selected.checked = true;
+  chatView.dataset.wallpaper = selected.value === "voice"
+    ? wallpapersByVoice.get(chat?.persona?.appearance) ?? "solid"
+    : selected.value;
+}
+
+document.querySelector("#chat-backgrounds").addEventListener("change", (event) => {
+  if (!activeConversation) return;
+  const backgrounds = { ...preferences.chatBackgrounds };
+  if (event.target.value === "solid") delete backgrounds[activeConversation.id];
+  else backgrounds[activeConversation.id] = event.target.value;
+  preferences.chatBackgrounds = backgrounds;
+  savePreferences();
+  renderChatBackground();
+});
+
+window.addEventListener("storage", (event) => {
+  if (event.key === preferenceStorageKey || event.key === null) renderChatBackground();
+});
+
 async function loadMessages() {
   const chat = activeConversation;
   if (!chat) return;
@@ -513,24 +593,30 @@ async function loadMessages() {
     if (chat !== activeConversation) return;
     const snapshot = result.messages.map((message) => message.id).join(",");
     if (snapshot === messageSnapshot) return;
+    const previousIds = messageSnapshot === undefined ? null : new Set(messageSnapshot.split(","));
     messageSnapshot = snapshot;
-    renderMessages(result.messages);
+    renderMessages(result.messages, previousIds);
   } catch (error) {
     showToast(error.message);
   }
 }
 
-function renderMessages(messages) {
+function renderMessages(messages, previousIds) {
   const atBottom = messageStream.scrollHeight - messageStream.scrollTop - messageStream.clientHeight < 80;
   if (!messages.length) {
     setEmptyMessage("No messages");
     return;
   }
+  const arrivals = previousIds && !chatView.hidden && !document.hidden
+    ? messages.filter((message) => message.easter_egg && !previousIds.has(message.id))
+    : [];
+  const burstIds = new Set(arrivals.slice(-3).map((message) => message.id));
   const rows = messages.map((message) => {
     const own = message.sender_id === currentUser.id;
     const row = document.createElement("article");
     row.className = own ? "message-row sent" : "message-row";
     row.dataset.typography = message.typography === "classical" ? "classical" : "modern";
+    if (message.appearance) row.dataset.personaAppearance = message.appearance;
     const metadata = document.createElement("div");
     metadata.className = "message-meta";
     const name = document.createElement("strong");
@@ -582,11 +668,18 @@ function renderMessages(messages) {
       else expandedOriginals.delete(message.id);
       setOriginalVisibility(open);
     });
-    row.append(metadata, bubble, original);
+    const egg = message.easter_egg;
+    const decoration = egg && renderEasterEgg(egg, burstIds.has(message.id));
+    row.append(metadata);
+    if (decoration && egg.prefix) row.append(decoration);
+    row.append(bubble, original);
+    if (decoration && !egg.prefix) row.append(decoration);
     return row;
   });
   messageStream.replaceChildren(...rows);
   if (atBottom) messageStream.scrollTop = messageStream.scrollHeight;
+  const premiere = arrivals.find((message) => message.easter_egg.id === "wizard-barrier") ?? arrivals.at(-1);
+  if (premiere) openEasterEgg(premiere.easter_egg);
 }
 
 function createConversation() {

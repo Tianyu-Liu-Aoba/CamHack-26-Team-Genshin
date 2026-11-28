@@ -105,7 +105,79 @@ pub async fn initialize(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(&mut *tx)
         .await?;
     }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('message-easter-eggs-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        sqlx::query("ALTER TABLE messages ADD COLUMN easter_egg TEXT")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO personas
+             (id,name,era_place,description,prompt_content,visibility,created_at,typography)
+             VALUES('starter-beethoven','Beethoven','Vienna · Early 19th century',
+               'Direct, spirited phrasing with a strong sense of rhythm.',?,'shared',unixepoch(),'classical')",
+        )
+        .bind(include_str!("../prompts/beethoven-style.md"))
+        .execute(&mut *tx)
+        .await?;
+    }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('persona-appearance-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        sqlx::query("ALTER TABLE messages ADD COLUMN persona_appearance TEXT")
+            .execute(&mut *tx)
+            .await?;
+        let personas = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT id,name,typography FROM personas",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (id, name, typography) in personas {
+            sqlx::query("UPDATE messages SET persona_appearance=? WHERE persona_id=? AND original_text<>rewritten_text")
+                .bind(appearance(&name, &typography))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('easter-egg-joke-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        sqlx::query("ALTER TABLE messages ADD COLUMN easter_egg_joke TEXT")
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await
+}
+
+pub fn normalize_words(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn appearance(name: &str, typography: &str) -> &'static str {
+    match normalize_words(name).as_str() {
+        "julius caesar" => "roman",
+        "confucian" | "confucius" => "ink",
+        "beethoven" | "ludwig van beethoven" => "music",
+        "gandalf" => "arcane",
+        "dracula" => "nocturne",
+        "donald trump" | "trump" | "winston churchill" => "emphasis",
+        _ if typography == "classical" => "classical",
+        _ => "modern",
+    }
 }
 
 pub fn suggested_name(filename: &str, notes: &str) -> String {

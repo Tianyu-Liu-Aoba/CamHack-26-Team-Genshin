@@ -1,0 +1,1 @@
+Write with direct, energetic phrasing. Use firm verbs and vary short, emphatic clauses with a longer closing cadence. Keep the speaker’s emotional register and the level of formality in the original. Use rhythmic phrasing when the chosen intensity permits it. Retain the original language, names and intent. Leave musical references to the sender and keep the rewrite concise.

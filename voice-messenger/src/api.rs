@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqliteExecutor};
 use uuid::Uuid;
 
-use crate::{AppState, decrypt_secret, encrypt_secret};
+use crate::{AppState, decrypt_secret, easter_eggs, encrypt_secret, personas};
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -593,9 +593,12 @@ async fn list_personas(
     let user = signed_in_user(&state, &headers).await?;
     let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,visibility,typography FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
         .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
-    Ok(Json(
-        json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility,"typography":p.typography})).collect::<Vec<_>>()}),
-    ))
+    Ok(Json(json!({"personas": rows.into_iter().map(|p| json!({
+            "id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,
+            "description":p.description,"visibility":p.visibility,"typography":p.typography,
+            "appearance":personas::appearance(&p.name, &p.typography),
+            "easter_egg":easter_eggs::preview(&p.name)
+        })).collect::<Vec<_>>()})))
 }
 
 async fn create_persona(
@@ -826,10 +829,17 @@ async fn list_messages(
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     ensure_member(&state, &id, &user.id).await?;
-    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64,String)>("SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at,m.typography FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
+    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64,String,Option<String>,Option<String>,Option<String>)>(
+        "SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at,m.typography,
+            m.easter_egg,m.persona_appearance,m.easter_egg_joke
+         FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
         .bind(id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
-        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at,typography)| json!({"id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,"created_at":created_at,"typography":typography})).collect::<Vec<_>>()}),
+        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at,typography,egg,appearance,joke)| json!({
+            "id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,
+            "created_at":created_at,"typography":typography,"appearance":appearance,
+            "easter_egg":easter_eggs::played(egg.as_deref(), joke.as_deref())
+        })).collect::<Vec<_>>()}),
     ))
 }
 
@@ -874,11 +884,12 @@ async fn current_persona(
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     ensure_member(&state, &id, &user.id).await?;
-    let persona = sqlx::query_as::<_, (String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=?")
+    let persona = sqlx::query_as::<_, (String,String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,m.intensity,p.typography FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=?")
         .bind(id).bind(user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(match persona {
-        Some((id, name, era_place, description, intensity)) => {
-            json!({"persona":{"id":id,"name":name,"era_place":era_place,"description":description,"intensity":intensity}})
+        Some((id, name, era_place, description, intensity, typography)) => {
+            json!({"persona":{"id":id,"name":name,"era_place":era_place,"description":description,
+                "intensity":intensity,"appearance":personas::appearance(&name, &typography)}})
         }
         None => json!({"persona":null}),
     }))
@@ -936,18 +947,35 @@ async fn send_message(
     let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity,p.typography FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
         .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
+    let request_time = now();
+    let mut candidate = easter_eggs::find(&persona.name, &original, request_time);
+    if candidate.is_some_and(|egg| egg.id == "wizard-arrival") {
+        let last_message = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT MAX(created_at) FROM messages WHERE conversation_id=?",
+        )
+        .bind(&conversation_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+        if !last_message.is_some_and(|last| request_time.saturating_sub(last) >= 3600) {
+            candidate = None;
+        }
+    }
     let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
         .fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("No AI provider is configured. Ask an admin to add one."))?;
     let api_key =
         decrypt_secret(&state.secret, &provider.encrypted_key).map_err(ApiError::internal)?;
-    let system_prompt = crate::personas::rewrite_prompt(
+    let mut system_prompt = crate::personas::rewrite_prompt(
         &state.prompt_template,
         &persona.name,
         &persona.era_place,
         &persona.intensity,
         &persona.prompt_content,
     );
+    if let Some(egg) = candidate {
+        system_prompt.push_str(&easter_eggs::joke_prompt(egg));
+    }
     let safe_message = original
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -975,7 +1003,7 @@ async fn send_message(
         .send()
         .await;
 
-    let (rewritten, input_tokens, output_tokens) = match response {
+    let (rewrite, input_tokens, output_tokens) = match response {
         Ok(response) => {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
@@ -1003,8 +1031,8 @@ async fn send_message(
                 .pointer("/usage/completion_tokens")
                 .and_then(Value::as_i64)
                 .unwrap_or(0);
-            let rewritten = match parse_rewrite(&payload, &original) {
-                Ok(text) => text,
+            let rewrite = match parse_rewrite(&payload, &original) {
+                Ok(rewrite) => rewrite,
                 Err(cause) => {
                     let cost = (input_tokens as f64 * provider.input_cost_million
                         + output_tokens as f64 * provider.output_cost_million)
@@ -1026,7 +1054,7 @@ async fn send_message(
                     ));
                 }
             };
-            (rewritten, input_tokens, output_tokens)
+            (rewrite, input_tokens, output_tokens)
         }
         Err(error) => {
             let cause = format!("AI provider connection failed: {error}");
@@ -1054,15 +1082,54 @@ async fn send_message(
     .await?;
     let id = Uuid::new_v4().to_string();
     let timestamp = now();
-    sqlx::query("INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,created_at,typography) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(&id).bind(conversation_id).bind(&user.id).bind(&persona.id).bind(&original).bind(&rewritten).bind(timestamp).bind(&persona.typography)
-        .execute(&state.db).await.map_err(ApiError::internal)?;
-    Ok(Json(
-        json!({"message":{"id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewritten,"created_at":timestamp,"typography":persona.typography},"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}}),
-    ))
+    let egg = candidate
+        .filter(|_| rewrite.allows_decoration)
+        .map(|effect| effect.id);
+    let appearance = rewrite
+        .allows_decoration
+        .then(|| personas::appearance(&persona.name, &persona.typography));
+    let joke = egg.and(rewrite.joke.as_deref());
+    let written_egg = sqlx::query_scalar::<_, Option<String>>(
+        "INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,
+             created_at,typography,persona_appearance,easter_egg,easter_egg_joke)
+         SELECT ?,?,?,?,?,?,?,?,?,effect.id,CASE WHEN effect.id IS NOT NULL THEN ? END
+         FROM (SELECT CASE WHEN ?='wizard-arrival' AND COALESCE(
+             (SELECT MAX(created_at) FROM messages WHERE conversation_id=?), ?) > ?
+             THEN NULL ELSE ? END AS id) AS effect
+         RETURNING easter_egg",
+    )
+    .bind(&id)
+    .bind(&conversation_id)
+    .bind(&user.id)
+    .bind(&persona.id)
+    .bind(&original)
+    .bind(&rewrite.text)
+    .bind(timestamp)
+    .bind(&persona.typography)
+    .bind(appearance)
+    .bind(joke)
+    .bind(egg)
+    .bind(&conversation_id)
+    .bind(timestamp)
+    .bind(timestamp - 3600)
+    .bind(egg)
+    .fetch_one(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(json!({"message":{
+            "id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewrite.text,
+            "created_at":timestamp,"typography":persona.typography,"appearance":appearance,
+            "easter_egg":easter_eggs::played(written_egg.as_deref(), joke)
+        },"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}})))
 }
 
-fn parse_rewrite(payload: &Value, original: &str) -> Result<String, &'static str> {
+struct Rewrite {
+    text: String,
+    allows_decoration: bool,
+    joke: Option<String>,
+}
+
+fn parse_rewrite(payload: &Value, original: &str) -> Result<Rewrite, &'static str> {
     let choice = payload
         .pointer("/choices/0")
         .ok_or("The provider did not return a rewrite.")?;
@@ -1089,15 +1156,37 @@ fn parse_rewrite(payload: &Value, original: &str) -> Result<String, &'static str
         .unwrap_or(content);
     let parsed: Value = serde_json::from_str(content)
         .map_err(|_| "The model did not return a complete rewrite. Your draft is still here.")?;
-    if parsed.get("serious").and_then(Value::as_bool) == Some(true) {
-        return Ok(original.to_owned());
+    let serious = parsed.get("serious").and_then(Value::as_bool);
+    if serious == Some(true) {
+        return Ok(Rewrite {
+            text: original.to_owned(),
+            allows_decoration: false,
+            joke: None,
+        });
     }
-    parsed
+    let text = parsed
         .get("rewritten")
         .and_then(Value::as_str)
         .filter(|text| !text.trim().is_empty())
         .map(str::to_owned)
-        .ok_or("The model returned an empty rewrite. Your draft is still here.")
+        .ok_or("The model returned an empty rewrite. Your draft is still here.")?;
+    let joke = parsed
+        .get("easter_egg_joke")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && line.chars().count() <= 160
+                && !line.chars().any(char::is_control)
+                && !line.contains(['<', '>'])
+                && !line.contains("://")
+        })
+        .map(str::to_owned);
+    Ok(Rewrite {
+        text,
+        allows_decoration: serious == Some(false),
+        joke,
+    })
 }
 
 fn provider_error_cause(status: u16, body: &str) -> String {

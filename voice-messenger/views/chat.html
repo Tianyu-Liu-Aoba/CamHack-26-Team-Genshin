@@ -6,13 +6,17 @@
     <meta name="theme-color" content="#f4efe7" />
     <title>Parlour</title>
     <link rel="stylesheet" href="/styles.css?v=page-motion" />
-    <link rel="stylesheet" href="/workspace.css?v=page-motion" />
+    <link rel="stylesheet" href="/workspace.css?v=signature-scenes" />
     <link rel="stylesheet" href="/color-profiles.css" />
+    <link rel="stylesheet" href="/cutscenes.css" />
     <script src="/common.js" defer></script>
     <script src="/color-profiles.js" defer></script>
-    <script src="/preferences.js" defer></script>
+    <script src="/preferences.js?v=playable-eggs" defer></script>
     <script src="/persona-import.js" defer></script>
-    <script src="/app.js?v=page-motion" defer></script>
+    <script src="/cutscenes.js" defer></script>
+    <script src="/easter-eggs.js?v=signature-scenes" defer></script>
+    <script src="/chat-menu.js" defer></script>
+    <script src="/app.js?v=signature-scenes" defer></script>
   </head>
   <body>
     <main class="auth-screen" id="auth-screen">
@@ -54,6 +58,7 @@
             <button class="icon-button" id="new-chat" type="button" aria-label="New conversation" title="New conversation"><span class="symbol" aria-hidden="true">add</span></button>
           </div>
           <div class="conversation-list" id="conversation-list"></div>
+          <button type="button" class="outline-button" id="show-archived-chats" aria-controls="conversation-list" aria-pressed="false" hidden>Archived chats</button>
         </div>
       </aside>
 
@@ -96,7 +101,7 @@
 
       <aside class="details-panel sidebar" id="details-sidebar" aria-labelledby="details-title">
         <div class="sidebar-content">
-          <h2 id="details-title">Conversation details</h2>
+          <h2 id="details-title" tabindex="-1">Conversation details</h2>
           <p id="no-chat-details">No conversation selected</p>
           <div id="chat-details" hidden>
             <p class="details-kind" id="details-kind"></p>
@@ -106,6 +111,36 @@
               <div><dt>Members</dt><dd id="details-count"></dd></div>
             </dl>
             <ul id="room-members" class="room-members"></ul>
+            <fieldset class="chat-backgrounds" id="chat-backgrounds">
+              <legend>Background</legend>
+              <div class="background-options">
+                <label class="background-option" data-wallpaper="solid">
+                  <input type="radio" name="chat-background" value="solid" checked />
+                  <span class="background-swatch" aria-hidden="true"></span>
+                  <span>Solid</span>
+                </label>
+                <label class="background-option" data-wallpaper="voice">
+                  <input type="radio" name="chat-background" value="voice" />
+                  <span class="background-swatch" aria-hidden="true"><span class="symbol">auto_awesome</span></span>
+                  <span>Follow my voice</span>
+                </label>
+                <label class="background-option" data-wallpaper="roman">
+                  <input type="radio" name="chat-background" value="roman" />
+                  <span class="background-swatch" aria-hidden="true"></span>
+                  <span>Roman study</span>
+                </label>
+                <label class="background-option" data-wallpaper="ink">
+                  <input type="radio" name="chat-background" value="ink" />
+                  <span class="background-swatch" aria-hidden="true"></span>
+                  <span>Ink and mist</span>
+                </label>
+                <label class="background-option" data-wallpaper="vienna">
+                  <input type="radio" name="chat-background" value="vienna" />
+                  <span class="background-swatch" aria-hidden="true"></span>
+                  <span>Viennese watercolour</span>
+                </label>
+              </div>
+            </fieldset>
           </div>
         </div>
       </aside>
@@ -166,6 +201,7 @@
         </div>
       </main>
     </div>
+    <div class="chat-context-menu" id="chat-context-menu" role="menu" aria-label="Chat actions" hidden></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
