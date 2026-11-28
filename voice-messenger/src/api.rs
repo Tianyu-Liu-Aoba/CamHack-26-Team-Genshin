@@ -1,0 +1,989 @@
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
+};
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{COOKIE, SET_COOKIE},
+    },
+    response::IntoResponse,
+    routing::{delete, get, patch, post},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::{AppState, decrypt_secret, encrypt_secret};
+
+pub fn routes(state: AppState) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/register", post(register))
+        .route("/login", post(login))
+        .route("/logout", post(logout))
+        .route("/session", get(session))
+        .route("/users", get(search_users))
+        .route("/personas", get(list_personas).post(create_persona))
+        .route(
+            "/conversations",
+            get(list_conversations).post(create_conversation),
+        )
+        .route(
+            "/conversations/{id}/messages",
+            get(list_messages).post(send_message),
+        )
+        .route(
+            "/conversations/{id}/persona",
+            get(current_persona).put(select_persona),
+        )
+        .route("/messages/{id}", delete(recall_message))
+        .route("/admin/providers", get(list_providers).post(add_provider))
+        .route("/admin/providers/{id}/default", post(set_default_provider))
+        .route("/admin/usage", get(admin_usage))
+        .route("/admin/users", get(admin_users))
+        .route("/admin/users/{id}", patch(update_user))
+        .route("/admin/personas", get(admin_personas))
+        .route("/admin/personas/{id}", delete(delete_shared_persona))
+        .with_state(state)
+}
+
+async fn health() -> Json<Value> {
+    Json(json!({"status":"ok","service":"voice-messenger"}))
+}
+
+#[derive(Debug)]
+struct ApiError(StatusCode, String);
+
+impl ApiError {
+    fn bad(message: impl Into<String>) -> Self {
+        Self(StatusCode::BAD_REQUEST, message.into())
+    }
+    fn unauthorized() -> Self {
+        Self(
+            StatusCode::UNAUTHORIZED,
+            "Please sign in to continue".into(),
+        )
+    }
+    fn forbidden() -> Self {
+        Self(
+            StatusCode::FORBIDDEN,
+            "You do not have permission to do that".into(),
+        )
+    }
+    fn not_found() -> Self {
+        Self(StatusCode::NOT_FOUND, "This item could not be found".into())
+    }
+    fn internal(error: impl std::fmt::Display) -> Self {
+        tracing::error!(%error, "request failed");
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The server could not complete that request".into(),
+        )
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        (self.0, Json(json!({"error": self.1}))).into_response()
+    }
+}
+
+#[derive(Clone, Debug, FromRow)]
+struct UserRow {
+    id: String,
+    username: String,
+    is_admin: i64,
+    disabled: i64,
+}
+
+#[derive(Serialize)]
+struct PublicUser {
+    id: String,
+    username: String,
+    is_admin: bool,
+}
+
+impl From<UserRow> for PublicUser {
+    fn from(user: UserRow) -> Self {
+        Self {
+            id: user.id,
+            username: user.username,
+            is_admin: user.is_admin != 0,
+        }
+    }
+}
+
+async fn signed_in_user(state: &AppState, headers: &HeaderMap) -> Result<UserRow, ApiError> {
+    let token = headers
+        .get(COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|cookies| {
+            cookies
+                .split(';')
+                .map(str::trim)
+                .find_map(|cookie| cookie.strip_prefix("parlour_session="))
+        })
+        .ok_or_else(ApiError::unauthorized)?;
+    let digest = hex::encode(Sha256::digest(token.as_bytes()));
+    sqlx::query_as::<_, UserRow>(
+        "SELECT u.id,u.username,u.is_admin,u.disabled FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0",
+    )
+    .bind(digest)
+    .bind(now())
+    .fetch_optional(&state.db)
+    .await
+    .map_err(ApiError::internal)?
+    .ok_or_else(ApiError::unauthorized)
+}
+
+async fn admin_user(state: &AppState, headers: &HeaderMap) -> Result<UserRow, ApiError> {
+    let user = signed_in_user(state, headers).await?;
+    if user.is_admin == 0 {
+        return Err(ApiError::forbidden());
+    }
+    Ok(user)
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn session_cookie(token: &str) -> Result<HeaderValue, ApiError> {
+    HeaderValue::from_str(&format!(
+        "parlour_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+    ))
+    .map_err(ApiError::internal)
+}
+
+async fn store_session(state: &AppState, user_id: &str) -> Result<HeaderValue, ApiError> {
+    let token = Uuid::new_v4().simple().to_string();
+    let digest = hex::encode(Sha256::digest(token.as_bytes()));
+    sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)")
+        .bind(digest)
+        .bind(user_id)
+        .bind(now() + 30 * 24 * 60 * 60)
+        .execute(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+    session_cookie(&token)
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    username: String,
+    password: String,
+}
+
+async fn register(
+    State(state): State<AppState>,
+    Json(input): Json<Credentials>,
+) -> Result<impl IntoResponse, ApiError> {
+    let username = input.username.trim();
+    if username.len() < 3
+        || username.len() > 32
+        || !username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(ApiError::bad(
+            "Choose a username with 3–32 letters, numbers, underscores, or hyphens",
+        ));
+    }
+    if input.password.len() < 10 {
+        return Err(ApiError::bad("Use a password with at least 10 characters"));
+    }
+    if input.password.len() > 128 {
+        return Err(ApiError::bad("Password must be 128 characters or fewer"));
+    }
+    let account_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+    let salt = SaltString::generate(&mut OsRng);
+    let password_hash = Argon2::default()
+        .hash_password(input.password.as_bytes(), &salt)
+        .map_err(ApiError::internal)?
+        .to_string();
+    let id = Uuid::new_v4().to_string();
+    let is_admin = if account_count == 0 { 1_i64 } else { 0_i64 };
+    sqlx::query(
+        "INSERT INTO users(id,username,password_hash,is_admin,created_at) VALUES(?,?,?,?,?)",
+    )
+    .bind(&id)
+    .bind(username)
+    .bind(password_hash)
+    .bind(is_admin)
+    .bind(now())
+    .execute(&state.db)
+    .await
+    .map_err(|error| {
+        if error
+            .as_database_error()
+            .is_some_and(|e| e.is_unique_violation())
+        {
+            ApiError::bad("That username is already in use")
+        } else {
+            ApiError::internal(error)
+        }
+    })?;
+    let cookie = store_session(&state, &id).await?;
+    let user = PublicUser {
+        id,
+        username: username.to_owned(),
+        is_admin: is_admin != 0,
+    };
+    let mut headers = HeaderMap::new();
+    headers.insert(SET_COOKIE, cookie);
+    Ok((headers, Json(json!({"user": user}))))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(input): Json<Credentials>,
+) -> Result<impl IntoResponse, ApiError> {
+    let row = sqlx::query_as::<_, (String, String, i64, i64)>(
+        "SELECT id,password_hash,is_admin,disabled FROM users WHERE username=? COLLATE NOCASE",
+    )
+    .bind(input.username.trim())
+    .fetch_optional(&state.db)
+    .await
+    .map_err(ApiError::internal)?
+    .ok_or_else(ApiError::unauthorized)?;
+    if row.3 != 0 {
+        return Err(ApiError::unauthorized());
+    }
+    let parsed = PasswordHash::new(&row.1).map_err(ApiError::internal)?;
+    if Argon2::default()
+        .verify_password(input.password.as_bytes(), &parsed)
+        .is_err()
+    {
+        return Err(ApiError::unauthorized());
+    }
+    let cookie = store_session(&state, &row.0).await?;
+    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id=?")
+        .bind(&row.0)
+        .fetch_one(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+    let user = PublicUser {
+        id: row.0,
+        username,
+        is_admin: row.2 != 0,
+    };
+    let mut headers = HeaderMap::new();
+    headers.insert(SET_COOKIE, cookie);
+    Ok((headers, Json(json!({"user": user}))))
+}
+
+async fn session(State(state): State<AppState>, headers: HeaderMap) -> Json<Value> {
+    match signed_in_user(&state, &headers).await {
+        Ok(user) => Json(json!({"user": PublicUser::from(user)})),
+        Err(_) => Json(json!({"user": null})),
+    }
+}
+
+async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let token = headers
+        .get(COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| {
+            s.split(';')
+                .map(str::trim)
+                .find_map(|c| c.strip_prefix("parlour_session="))
+        });
+    if let Some(token) = token {
+        let digest = hex::encode(Sha256::digest(token.as_bytes()));
+        sqlx::query("DELETE FROM sessions WHERE token_hash=?")
+            .bind(digest)
+            .execute(&state.db)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    let cookie =
+        HeaderValue::from_static("parlour_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+    let mut headers = HeaderMap::new();
+    headers.insert(SET_COOKIE, cookie);
+    Ok((headers, Json(json!({"ok": true}))))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    q: Option<String>,
+}
+
+async fn search_users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let current = signed_in_user(&state, &headers).await?;
+    let q = query.q.unwrap_or_default();
+    if q.trim().len() < 2 {
+        return Ok(Json(json!({"users": []})));
+    }
+    let rows = sqlx::query_as::<_, (String, String)>("SELECT id,username FROM users WHERE disabled=0 AND id<>? AND username LIKE ? COLLATE NOCASE ORDER BY username LIMIT 20")
+        .bind(current.id).bind(format!("%{}%", q.trim())).fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"users": rows.into_iter().map(|(id,username)| json!({"id":id,"username":username})).collect::<Vec<_>>()}),
+    ))
+}
+
+#[derive(FromRow)]
+struct PersonaRow {
+    id: String,
+    owner_id: Option<String>,
+    name: String,
+    era_place: String,
+    description: String,
+    prompt_content: String,
+    visibility: String,
+}
+
+#[derive(Deserialize)]
+struct PersonaInput {
+    name: String,
+    era_place: Option<String>,
+    description: Option<String>,
+    prompt_content: Option<String>,
+    visibility: String,
+}
+
+async fn list_personas(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,prompt_content,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
+        .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility})).collect::<Vec<_>>()}),
+    ))
+}
+
+async fn create_persona(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PersonaInput>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    let name = input.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(ApiError::bad("Persona name must be 1–80 characters"));
+    }
+    if input.visibility != "private" && input.visibility != "shared" {
+        return Err(ApiError::bad("Choose private or shared visibility"));
+    }
+    let id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO personas(id,owner_id,name,era_place,description,prompt_content,visibility,created_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(input.prompt_content.unwrap_or_default()).bind(input.visibility).bind(now())
+        .execute(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"id":id,"name":name})))
+}
+
+#[derive(Deserialize)]
+struct ConversationInput {
+    title: Option<String>,
+    usernames: Vec<String>,
+}
+
+async fn create_conversation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ConversationInput>,
+) -> Result<Json<Value>, ApiError> {
+    let current = signed_in_user(&state, &headers).await?;
+    let mut member_ids = vec![current.id.clone()];
+    for username in input
+        .usernames
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        let id = sqlx::query_scalar::<_, String>(
+            "SELECT id FROM users WHERE username=? COLLATE NOCASE AND disabled=0",
+        )
+        .bind(username)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(ApiError::not_found)?;
+        if !member_ids.contains(&id) {
+            member_ids.push(id);
+        }
+    }
+    if member_ids.len() < 2 {
+        return Err(ApiError::bad(
+            "Add at least one other account to start a conversation",
+        ));
+    }
+    let id = Uuid::new_v4().to_string();
+    let title = input.title.unwrap_or_default().trim().to_owned();
+    let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
+    sqlx::query("INSERT INTO conversations(id,title,created_by,created_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind(&title)
+        .bind(&current.id)
+        .bind(now())
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    for member in &member_ids {
+        sqlx::query(
+            "INSERT INTO conversation_members(conversation_id,user_id,joined_at) VALUES(?,?,?)",
+        )
+        .bind(&id)
+        .bind(member)
+        .bind(now())
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"id":id,"title":title,"members":member_ids.len()}),
+    ))
+}
+
+async fn list_conversations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    let rows = sqlx::query_as::<_, (String, String, i64)>("SELECT c.id,c.title,c.created_at FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.created_at DESC")
+        .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    let mut items = Vec::new();
+    for (id, title, created_at) in rows {
+        let members: Vec<String> = sqlx::query_scalar("SELECT u.username FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? ORDER BY u.username")
+            .bind(&id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
+        let display_title = if title.is_empty() {
+            members
+                .iter()
+                .filter(|name| name.as_str() != user.username.as_str())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            title
+        };
+        items
+            .push(json!({"id":id,"title":display_title,"members":members,"created_at":created_at}));
+    }
+    Ok(Json(json!({"conversations":items})))
+}
+
+async fn ensure_member(
+    state: &AppState,
+    conversation_id: &str,
+    user_id: &str,
+) -> Result<(), ApiError> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_members WHERE conversation_id=? AND user_id=?",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
+    if exists == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(())
+}
+
+async fn list_messages(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    ensure_member(&state, &id, &user.id).await?;
+    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64)>("SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
+        .bind(id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at)| json!({"id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,"created_at":created_at})).collect::<Vec<_>>()}),
+    ))
+}
+
+#[derive(Deserialize)]
+struct SelectPersona {
+    persona_id: String,
+    intensity: Option<String>,
+}
+
+async fn select_persona(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<SelectPersona>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    ensure_member(&state, &id, &user.id).await?;
+    let available: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM personas WHERE id=? AND (visibility='shared' OR owner_id=?)",
+    )
+    .bind(&input.persona_id)
+    .bind(&user.id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
+    if available == 0 {
+        return Err(ApiError::not_found());
+    }
+    let intensity = input.intensity.unwrap_or_else(|| "medium".into());
+    if !["light", "medium", "heavy"].contains(&intensity.as_str()) {
+        return Err(ApiError::bad("Intensity must be light, medium, or heavy"));
+    }
+    sqlx::query("UPDATE conversation_members SET persona_id=?,intensity=? WHERE conversation_id=? AND user_id=?")
+        .bind(&input.persona_id).bind(intensity).bind(id).bind(user.id).execute(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn current_persona(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    ensure_member(&state, &id, &user.id).await?;
+    let persona = sqlx::query_as::<_, (String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=?")
+        .bind(id).bind(user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(match persona {
+        Some((id, name, era_place, description, intensity)) => {
+            json!({"persona":{"id":id,"name":name,"era_place":era_place,"description":description,"intensity":intensity}})
+        }
+        None => json!({"persona":null}),
+    }))
+}
+
+#[derive(FromRow)]
+struct ProviderRow {
+    id: String,
+    name: String,
+    base_url: String,
+    model: String,
+    encrypted_key: String,
+    input_cost_million: f64,
+    output_cost_million: f64,
+}
+
+#[derive(FromRow)]
+struct ActivePersona {
+    id: String,
+    owner_id: Option<String>,
+    name: String,
+    era_place: String,
+    description: String,
+    prompt_content: String,
+    visibility: String,
+    intensity: String,
+}
+
+#[derive(Deserialize)]
+struct ProviderInput {
+    name: String,
+    base_url: String,
+    model: String,
+    api_key: String,
+    input_cost_million: Option<f64>,
+    output_cost_million: Option<f64>,
+}
+
+async fn send_message(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<String>,
+    Json(input): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    ensure_member(&state, &conversation_id, &user.id).await?;
+    let original = input
+        .get("original")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if original.is_empty() || original.len() > 12000 {
+        return Err(ApiError::bad(
+            "Write a message between 1 and 12,000 characters",
+        ));
+    }
+    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.owner_id,p.name,p.era_place,p.description,p.prompt_content,p.visibility,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
+        .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
+    let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,name,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
+        .fetch_optional(&state.db).await.map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::bad("No AI provider is configured. Ask an admin to add one."))?;
+    let api_key =
+        decrypt_secret(&state.secret, &provider.encrypted_key).map_err(ApiError::internal)?;
+    let system_prompt = state
+        .prompt_template
+        .replace("{{persona}}", &persona.name)
+        .replace("{{era_place}}", &persona.era_place)
+        .replace("{{light | medium | heavy}}", &persona.intensity)
+        .replace("{{Description of the persona.}}", &persona.description)
+        .replace("{{matched_glossary}}", "")
+        + &format!(
+            "\n\nAdditional persona instructions:\n{}",
+            persona.prompt_content
+        );
+    let safe_message = original
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let endpoint = if provider.base_url.ends_with("/chat/completions") {
+        provider.base_url.clone()
+    } else {
+        format!(
+            "{}/chat/completions",
+            provider.base_url.trim_end_matches('/')
+        )
+    };
+    let response = state
+        .http
+        .post(endpoint)
+        .bearer_auth(api_key)
+        .json(&json!({
+            "model": provider.model,
+            "messages": [
+                {"role":"system","content":system_prompt},
+                {"role":"user","content":format!("<message>{safe_message}</message>")}
+            ],
+            "stream": false
+        }))
+        .send()
+        .await;
+
+    let (rewritten, input_tokens, output_tokens) = match response {
+        Ok(response) => {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            if !status.is_success() {
+                let cause = provider_error_cause(status.as_u16(), &body);
+                record_usage(&state, &user.id, &provider.id, 0, 0, 0.0, false, &cause).await?;
+                return Err(ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    format!("{cause}\nOriginal message: {original}"),
+                ));
+            }
+            let payload: Value = serde_json::from_str(&body).map_err(|error| {
+                ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    format!(
+                        "The provider returned invalid JSON: {error}\nOriginal message: {original}"
+                    ),
+                )
+            })?;
+            let content = payload.pointer("/choices/0/message/content").and_then(Value::as_str).ok_or_else(|| ApiError(StatusCode::BAD_GATEWAY, format!("The provider response did not contain rewritten text.\nOriginal message: {original}")))?;
+            let structured: Value = serde_json::from_str(content).map_err(|_| ApiError(StatusCode::BAD_GATEWAY, format!("The model response did not match the persona JSON format.\nOriginal message: {original}")))?;
+            let is_serious = structured
+                .get("serious")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let generated = structured
+                .get("rewritten")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let rewritten = if is_serious {
+                original.clone()
+            } else {
+                generated
+            };
+            if rewritten.trim().is_empty() {
+                return Err(ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    format!("The model returned an empty rewrite.\nOriginal message: {original}"),
+                ));
+            }
+            let input_tokens = payload
+                .pointer("/usage/prompt_tokens")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let output_tokens = payload
+                .pointer("/usage/completion_tokens")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            (rewritten, input_tokens, output_tokens)
+        }
+        Err(error) => {
+            let cause = format!("AI provider connection failed: {error}");
+            record_usage(&state, &user.id, &provider.id, 0, 0, 0.0, false, &cause).await?;
+            return Err(ApiError(
+                StatusCode::BAD_GATEWAY,
+                format!("{cause}\nOriginal message: {original}"),
+            ));
+        }
+    };
+
+    let cost = (input_tokens as f64 * provider.input_cost_million
+        + output_tokens as f64 * provider.output_cost_million)
+        / 1_000_000.0;
+    record_usage(
+        &state,
+        &user.id,
+        &provider.id,
+        input_tokens,
+        output_tokens,
+        cost,
+        true,
+        "",
+    )
+    .await?;
+    let id = Uuid::new_v4().to_string();
+    let timestamp = now();
+    sqlx::query("INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,created_at) VALUES(?,?,?,?,?,?,?)")
+        .bind(&id).bind(conversation_id).bind(&user.id).bind(&persona.id).bind(&original).bind(&rewritten).bind(timestamp)
+        .execute(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"message":{"id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewritten,"created_at":timestamp},"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}}),
+    ))
+}
+
+fn provider_error_cause(status: u16, body: &str) -> String {
+    let parsed = serde_json::from_str::<Value>(body).ok();
+    let detail = parsed
+        .as_ref()
+        .and_then(|v| v.pointer("/error/message").and_then(Value::as_str))
+        .unwrap_or(body)
+        .trim();
+    let lower = detail.to_ascii_lowercase();
+    if status == 402
+        || ["insufficient", "credit", "quota", "billing"]
+            .iter()
+            .any(|term| lower.contains(term))
+    {
+        return "insufficient AI credits".into();
+    }
+    let concise: String = detail.chars().take(280).collect();
+    if concise.is_empty() {
+        format!("AI provider returned HTTP {status}")
+    } else {
+        format!("AI provider error (HTTP {status}): {concise}")
+    }
+}
+
+async fn record_usage(
+    state: &AppState,
+    user_id: &str,
+    provider_id: &str,
+    input_tokens: i64,
+    output_tokens: i64,
+    cost: f64,
+    succeeded: bool,
+    error: &str,
+) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO usage_events(id,user_id,provider_id,input_tokens,output_tokens,estimated_cost,succeeded,error,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(Uuid::new_v4().to_string()).bind(user_id).bind(provider_id).bind(input_tokens).bind(output_tokens).bind(cost).bind(if succeeded { 1_i64 } else { 0_i64 }).bind(error).bind(now())
+        .execute(&state.db).await.map_err(ApiError::internal)?;
+    Ok(())
+}
+
+async fn recall_message(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    let affected = sqlx::query("DELETE FROM messages WHERE id=? AND sender_id=?")
+        .bind(id)
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+        .map_err(ApiError::internal)?
+        .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn list_providers(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let rows = sqlx::query_as::<_, (String,String,String,String,f64,f64,i64,i64)>("SELECT id,name,base_url,model,input_cost_million,output_cost_million,enabled,is_default FROM providers ORDER BY created_at DESC")
+        .fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"providers":rows.into_iter().map(|(id,name,base_url,model,input_cost,output_cost,enabled,is_default)| json!({"id":id,"name":name,"base_url":base_url,"model":model,"input_cost_million":input_cost,"output_cost_million":output_cost,"enabled":enabled!=0,"is_default":is_default!=0,"key_saved":true})).collect::<Vec<_>>()}),
+    ))
+}
+
+async fn add_provider(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ProviderInput>,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    if input.name.trim().is_empty()
+        || input.model.trim().is_empty()
+        || input.api_key.trim().is_empty()
+    {
+        return Err(ApiError::bad(
+            "Provider name, model, and API key are required",
+        ));
+    }
+    let input_cost = input.input_cost_million.unwrap_or(0.0);
+    let output_cost = input.output_cost_million.unwrap_or(0.0);
+    if !input_cost.is_finite() || !output_cost.is_finite() || input_cost < 0.0 || output_cost < 0.0
+    {
+        return Err(ApiError::bad("Token prices must be zero or greater"));
+    }
+    let base_url = input.base_url.trim().trim_end_matches('/');
+    if !(base_url.starts_with("https://")
+        || base_url.starts_with("http://localhost")
+        || base_url.starts_with("http://127.0.0.1"))
+    {
+        return Err(ApiError::bad(
+            "Use an HTTPS provider URL, or localhost for a local model",
+        ));
+    }
+    let encrypted =
+        encrypt_secret(&state.secret, input.api_key.trim()).map_err(ApiError::internal)?;
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
+    sqlx::query("UPDATE providers SET is_default=0")
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    sqlx::query("INSERT INTO providers(id,name,base_url,model,encrypted_key,input_cost_million,output_cost_million,enabled,is_default,created_at) VALUES(?,?,?,?,?,?,?,1,1,?)")
+        .bind(&id).bind(input.name.trim()).bind(base_url).bind(input.model.trim()).bind(encrypted)
+        .bind(input_cost).bind(output_cost).bind(now())
+        .execute(&mut *tx).await.map_err(ApiError::internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"id":id,"key_saved":true,"is_default":true})))
+}
+
+async fn set_default_provider(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
+    sqlx::query("UPDATE providers SET is_default=0")
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    let updated = sqlx::query("UPDATE providers SET is_default=1,enabled=1 WHERE id=?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?
+        .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::not_found());
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn admin_usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let totals = sqlx::query_as::<_, (i64,i64,i64,f64,i64,i64)>("SELECT COUNT(*),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0),COALESCE(SUM(estimated_cost),0),COALESCE(SUM(CASE WHEN succeeded=0 THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN succeeded=1 THEN 1 ELSE 0 END),0) FROM usage_events")
+        .fetch_one(&state.db).await.map_err(ApiError::internal)?;
+    let by_provider = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT COALESCE(p.id,''),COALESCE(p.name,'Removed provider'),COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0) FROM usage_events e LEFT JOIN providers p ON p.id=e.provider_id GROUP BY e.provider_id ORDER BY COUNT(*) DESC")
+        .fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    let by_user = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT u.id,u.username,COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0) FROM usage_events e JOIN users u ON u.id=e.user_id GROUP BY e.user_id ORDER BY COUNT(*) DESC")
+        .fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    let recent_errors = sqlx::query_as::<_, (String, String, String, i64)>("SELECT u.username,COALESCE(p.name,'Provider removed'),e.error,e.created_at FROM usage_events e JOIN users u ON u.id=e.user_id LEFT JOIN providers p ON p.id=e.provider_id WHERE e.succeeded=0 ORDER BY e.created_at DESC LIMIT 20")
+        .fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"totals":{"calls":totals.0,"input_tokens":totals.1,"output_tokens":totals.2,"estimated_cost":totals.3,"failures":totals.4,"successes":totals.5},"by_provider":by_provider.into_iter().map(|(id,name,calls,input,output,cost)| json!({"id":id,"name":name,"calls":calls,"input_tokens":input,"output_tokens":output,"estimated_cost":cost})).collect::<Vec<_>>(),"by_user":by_user.into_iter().map(|(id,username,calls,input,output,cost)| json!({"id":id,"username":username,"calls":calls,"input_tokens":input,"output_tokens":output,"estimated_cost":cost})).collect::<Vec<_>>(),"recent_errors":recent_errors.into_iter().map(|(username,provider,error,created_at)| json!({"username":username,"provider":provider,"error":error,"created_at":created_at})).collect::<Vec<_>>()}),
+    ))
+}
+
+async fn admin_users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let rows = sqlx::query_as::<_, (String, String, i64, i64, i64)>(
+        "SELECT id,username,is_admin,disabled,created_at FROM users ORDER BY created_at",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"users":rows.into_iter().map(|(id,username,is_admin,disabled,created_at)| json!({"id":id,"username":username,"is_admin":is_admin!=0,"disabled":disabled!=0,"created_at":created_at})).collect::<Vec<_>>()}),
+    ))
+}
+
+#[derive(Deserialize)]
+struct UserUpdate {
+    disabled: bool,
+}
+
+async fn update_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<UserUpdate>,
+) -> Result<Json<Value>, ApiError> {
+    let admin = admin_user(&state, &headers).await?;
+    if admin.id == id && input.disabled {
+        return Err(ApiError::bad("You cannot disable your own admin account"));
+    }
+    let affected = sqlx::query("UPDATE users SET disabled=? WHERE id=?")
+        .bind(if input.disabled { 1_i64 } else { 0_i64 })
+        .bind(&id)
+        .execute(&state.db)
+        .await
+        .map_err(ApiError::internal)?
+        .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::not_found());
+    }
+    if input.disabled {
+        sqlx::query("DELETE FROM sessions WHERE user_id=?")
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn admin_personas(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let rows = sqlx::query_as::<_, (String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,u.username FROM personas p JOIN users u ON u.id=p.owner_id WHERE p.visibility='shared' ORDER BY p.name")
+        .fetch_all(&state.db).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({"personas":rows.into_iter().map(|(id,name,era_place,description,owner)| json!({"id":id,"name":name,"era_place":era_place,"description":description,"owner":owner})).collect::<Vec<_>>()}),
+    ))
+}
+
+async fn delete_shared_persona(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let affected = sqlx::query("DELETE FROM personas WHERE id=? AND visibility='shared'")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .map_err(ApiError::internal)?
+        .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(json!({"ok":true})))
+}
