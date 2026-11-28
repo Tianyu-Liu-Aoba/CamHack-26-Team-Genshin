@@ -32,31 +32,24 @@
     </main>
 
     <div class="app-frame" id="app-frame" hidden>
-      <nav class="icon-rail" aria-label="Parlour">
-        <span class="brand-mark" aria-hidden="true">P</span>
+      <aside class="icon-rail" id="navigation-sidebar" aria-label="Navigation">
+        <a class="brand rail-brand" href="/" data-route="/" aria-label="Parlour home">
+          <span class="brand-mark" aria-hidden="true">P</span>
+          <span class="brand-name rail-caption" aria-hidden="true">parlour<span class="brand-period">.</span></span>
+        </a>
         <div class="rail-actions">
-          <button type="button" class="sidebar-toggle" aria-controls="navigation-sidebar" aria-expanded="false" aria-label="Menu" title="Menu"><span class="symbol" aria-hidden="true">menu</span></button>
-          <button type="button" class="sidebar-toggle" aria-controls="conversations-sidebar" aria-expanded="false" aria-label="Chats" title="Chats"><span class="symbol" aria-hidden="true">chat_bubble</span></button>
-          <button type="button" class="sidebar-toggle" aria-controls="details-sidebar" aria-expanded="false" aria-label="Conversation details" title="Conversation details"><span class="symbol" aria-hidden="true">info</span></button>
+          <button type="button" class="sidebar-toggle" id="menu-toggle" aria-controls="navigation-sidebar" aria-expanded="false" aria-label="Menu" title="Menu"><span class="symbol" aria-hidden="true">menu</span><span class="rail-caption" aria-hidden="true">Menu</span></button>
+          <button type="button" class="sidebar-toggle" aria-controls="conversations-sidebar" aria-expanded="false" aria-label="Chats" title="Chats"><span class="symbol" aria-hidden="true">chat_bubble</span><span class="rail-caption" aria-hidden="true">Chats</span></button>
         </div>
         <div class="rail-actions rail-bottom">
-          <a href="/marketplace" class="rail-link" data-route="/marketplace" aria-label="Persona marketplace" title="Persona marketplace"><span class="symbol" aria-hidden="true">storefront</span></a>
-          <a href="/settings" class="rail-link" data-route="/settings" aria-label="Settings" title="Settings"><span class="symbol" aria-hidden="true">settings</span></a>
+          <a href="/marketplace" class="rail-link" data-route="/marketplace" aria-label="Persona marketplace" title="Persona marketplace"><span class="symbol" aria-hidden="true">storefront</span><span class="rail-caption" aria-hidden="true">Marketplace</span></a>
+          <a href="/settings" class="rail-link" data-route="/settings" aria-label="Settings" title="Settings"><span class="symbol" aria-hidden="true">settings</span><span class="rail-caption" aria-hidden="true">Settings</span></a>
+          <a class="rail-link rail-expanded-only" href="/admin" id="admin-link" hidden>Admin console</a>
+          <button class="profile-button rail-expanded-only" type="button" id="sign-out">
+            <span class="avatar avatar-you" id="profile-initial" aria-hidden="true"></span>
+            <span class="profile-copy"><strong id="profile-name"></strong><small>Sign out</small></span>
+          </button>
         </div>
-      </nav>
-
-      <aside class="rail sidebar" id="navigation-sidebar" aria-label="Navigation">
-        <a class="brand" href="/" aria-label="Parlour home"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
-        <nav class="primary-nav" aria-label="Main navigation">
-          <a class="nav-item" href="/" data-route="/">Chats</a>
-          <a class="nav-item" href="/marketplace" data-route="/marketplace">Marketplace</a>
-          <a class="nav-item" href="/settings" data-route="/settings">Settings</a>
-          <a class="nav-item" href="/admin" id="admin-link" hidden>Admin console</a>
-        </nav>
-        <button class="profile-button" type="button" id="sign-out">
-          <span class="avatar avatar-you" id="profile-initial" aria-hidden="true"></span>
-          <span class="profile-copy"><strong id="profile-name"></strong><small>Sign out</small></span>
-        </button>
       </aside>
 
       <aside class="inbox sidebar" id="conversations-sidebar" aria-labelledby="inbox-heading">
@@ -67,10 +60,12 @@
         <div class="conversation-list" id="conversation-list"></div>
       </aside>
 
-      <main class="chat-view">
-        <header class="chat-header">
-          <h1 id="chat-title">Chats</h1>
-        </header>
+      <header class="chat-header">
+        <h1 id="chat-title">Chats</h1>
+        <button type="button" class="icon-button sidebar-toggle" aria-controls="details-sidebar" aria-expanded="false" aria-label="Conversation details" title="Conversation details"><span class="symbol" aria-hidden="true">info</span></button>
+      </header>
+
+      <main class="chat-view" aria-labelledby="chat-title">
         <section class="message-stream" id="message-stream" aria-label="Messages"></section>
 
         <div class="composer-wrap" id="composer-wrap" hidden>

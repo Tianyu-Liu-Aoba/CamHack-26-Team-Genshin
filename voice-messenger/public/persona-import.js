@@ -11,21 +11,15 @@ function readPersonaDocument(markdown, filename) {
     }
     body = body.slice(frontmatter[0].length).trim();
   }
-  const heading = body.match(/^# (.+)$/m)?.[1]?.trim();
-  const fallbackName = filename.replace(/(?:\.md|\.txt)+$/i, "").replace(/[_-]+/g, " ").trim();
-  const useHeading = heading && !/^(role|persona|instructions?|voice|style|characteristics|additional instructions)$/i.test(heading);
+  const fallbackName = filename.replace(/(?:\.md|\.txt)+$/i, "")
+    .replace(/[_-]+/g, " ").trim().replace(/^\p{L}/u, (first) => first.toUpperCase());
   const legacyConfucian = /\bconfu[cs]ian\b/i.test(fallbackName) || (body.includes("ci da er yi") && body.includes("wen er li"));
   const fileEra = body.match(/^Era and place:\s*(.+)$/mi)?.[1]?.trim();
-  const styleSection = body.match(/^#{1,3}[ \t]+(?:style|voice|characteristics|additional instructions)[ \t]*\n([\s\S]*?)(?=\n#{1,3}[ \t]|(?![\s\S]))/mi)?.[1];
-  let style = styleSection ?? body;
-  if (!styleSection && useHeading) style = style.replace(/^# .+\n?/m, "");
-  style = style.split(/(?:^|\n)The message to rewrite\b/i)[0].trim();
-  if (styleSection && style.startsWith("{{")) style = body;
   return {
-    name: metadata.name || (legacyConfucian ? "Confucian" : (useHeading ? heading : fallbackName)),
+    name: metadata.name || (legacyConfucian ? "Confucian" : fallbackName),
     era: metadata.era || metadata.era_place || (fileEra && !fileEra.includes("{{") ? fileEra : "") || (legacyConfucian ? "State of Lu · Spring and Autumn period" : ""),
     description: metadata.description || (legacyConfucian ? "Short, balanced clauses with a calm, discerning voice." : ""),
-    style,
+    style: body,
   };
 }
 
@@ -37,7 +31,7 @@ function openPersonaUpload(onUpload) {
   fileError.setAttribute("role", "alert");
   const formFields = {};
   for (const [name, labelText, control] of [
-    ["file", "Persona file", "input"],
+    ["file", "Voice notes (.md or .txt)", "input"],
     ["name", "Name", "input"],
     ["era", "Era and place", "input"],
     ["description", "Description", "textarea"],

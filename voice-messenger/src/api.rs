@@ -516,7 +516,6 @@ struct PersonaRow {
     name: String,
     era_place: String,
     description: String,
-    prompt_content: String,
     visibility: String,
 }
 
@@ -534,7 +533,7 @@ async fn list_personas(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
-    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,prompt_content,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
+    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
         .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
         json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility})).collect::<Vec<_>>()}),
@@ -554,9 +553,15 @@ async fn create_persona(
     if input.visibility != "private" && input.visibility != "shared" {
         return Err(ApiError::bad("Choose private or shared visibility"));
     }
+    let style = crate::personas::style_instructions(input.prompt_content.as_deref().unwrap_or(""));
+    if input.prompt_content.is_some() && style.is_empty() {
+        return Err(ApiError::bad(
+            "Add the persona's voice notes to the file before uploading.",
+        ));
+    }
     let id = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO personas(id,owner_id,name,era_place,description,prompt_content,visibility,created_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(input.prompt_content.unwrap_or_default()).bind(input.visibility).bind(now())
+        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(style).bind(input.visibility).bind(now())
         .execute(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(json!({"id":id,"name":name})))
 }
@@ -739,7 +744,6 @@ async fn current_persona(
 #[derive(FromRow)]
 struct ProviderRow {
     id: String,
-    name: String,
     base_url: String,
     model: String,
     encrypted_key: String,
@@ -750,12 +754,9 @@ struct ProviderRow {
 #[derive(FromRow)]
 struct ActivePersona {
     id: String,
-    owner_id: Option<String>,
     name: String,
     era_place: String,
-    description: String,
     prompt_content: String,
-    visibility: String,
     intensity: String,
 }
 
@@ -788,25 +789,21 @@ async fn send_message(
             "Write a message between 1 and 12,000 characters",
         ));
     }
-    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.owner_id,p.name,p.era_place,p.description,p.prompt_content,p.visibility,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
+    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
         .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
-    let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,name,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
+    let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
         .fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("No AI provider is configured. Ask an admin to add one."))?;
     let api_key =
         decrypt_secret(&state.secret, &provider.encrypted_key).map_err(ApiError::internal)?;
-    let system_prompt = state
-        .prompt_template
-        .replace("{{persona}}", &persona.name)
-        .replace("{{era_place}}", &persona.era_place)
-        .replace("{{light | medium | heavy}}", &persona.intensity)
-        .replace("{{Description of the persona.}}", &persona.description)
-        .replace("{{matched_glossary}}", "")
-        + &format!(
-            "\n\nAdditional persona instructions:\n{}",
-            crate::personas::style_instructions(&persona.prompt_content)
-        );
+    let system_prompt = crate::personas::rewrite_prompt(
+        &state.prompt_template,
+        &persona.name,
+        &persona.era_place,
+        &persona.intensity,
+        &persona.prompt_content,
+    );
     let safe_message = original
         .replace('&', "&amp;")
         .replace('<', "&lt;")

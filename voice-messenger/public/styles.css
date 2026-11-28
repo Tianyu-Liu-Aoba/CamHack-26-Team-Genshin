@@ -87,28 +87,23 @@ button:disabled { opacity: .55; cursor: default; }
 .auth-letter { position: relative; color: #fff9eecc; font: 600 min(28vw, 360px)/1 var(--serif); }
 
 .app-frame {
-  --rail-width: clamp(145px, 15vw, 205px);
   --inbox-width: clamp(190px, 20vw, 285px);
   --details-width: clamp(180px, 19vw, 265px);
   display: grid;
-  grid-template-columns: var(--rail-width) var(--inbox-width) minmax(0, 1fr) var(--details-width);
-  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: var(--paper);
 }
-.app-frame.navigation-sidebar-closed { --rail-width: 0px; }
 .app-frame.conversations-sidebar-closed { --inbox-width: 0px; }
 .app-frame.details-sidebar-closed { --details-width: 0px; }
-.sidebar { grid-row: 1; min-width: 0; overflow-y: auto; padding: 20px 14px; background: #faf6ef; }
-.rail { grid-column: 1; display: flex; flex-direction: column; gap: 24px; border-right: 1px solid var(--line); }
-.inbox { grid-column: 2; border-right: 1px solid var(--line); }
-.details-panel { grid-column: 4; border-left: 1px solid var(--line); }
+.sidebar { min-width: 0; overflow-y: auto; padding: 20px 14px; background: #faf6ef; }
+.inbox { border-right: 1px solid var(--line); }
+.details-panel { border-left: 1px solid var(--line); }
 .sidebar h2, .admin-section h2 { font: 600 20px/1.2 var(--serif); }
 .sidebar h3 { font-size: 14px; }
-.primary-nav, .conversation-list { display: grid; gap: 6px; }
-.nav-item, .conversation-card, .profile-button {
+.conversation-list { display: grid; gap: 6px; }
+.conversation-card, .profile-button {
   width: 100%;
   padding: 10px 9px;
   border: 0;
@@ -117,13 +112,12 @@ button:disabled { opacity: .55; cursor: default; }
   text-align: left;
   overflow-wrap: anywhere;
 }
-.nav-item { text-decoration: none; }
-.nav-item:hover, .conversation-card:hover, .profile-button:hover { background: var(--lavender); }
+.conversation-card:hover, .profile-button:hover { background: var(--lavender); }
 .conversation-card[aria-current] { background: var(--lavender); color: var(--violet); font-weight: 700; }
 .profile-button { display: flex; align-items: center; gap: 8px; margin-top: auto; }
 .avatar { display: grid; flex: 0 0 32px; place-items: center; height: 32px; border-radius: 50%; background: var(--lavender); color: var(--violet); }
 .profile-copy { display: grid; min-width: 0; }
-.profile-copy small, #persona-era { color: var(--muted); }
+.profile-copy small { color: var(--muted); }
 .inbox-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .icon-button, .sidebar-toggle, .outline-button {
   min-height: 36px;
@@ -135,10 +129,9 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .icon-button { width: 36px; padding: 0; font-size: 20px; }
 .sidebar-toggle[aria-expanded="true"], .icon-button:hover, .outline-button:hover { background: var(--lavender); }
-.persona-details { margin: 16px 0; padding-bottom: 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .room-members { margin: 8px 0; padding-left: 20px; overflow-wrap: anywhere; }
 
-.chat-view { position: relative; grid-column: 3; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-view { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .chat-header {
   z-index: 4;
   display: flex;
@@ -151,7 +144,6 @@ button:disabled { opacity: .55; cursor: default; }
   background: var(--paper);
 }
 .chat-header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 21px/1.2 var(--serif); }
-.sidebar-controls { display: flex; flex: 0 0 auto; gap: 5px; }
 .sidebar-backdrop { position: absolute; z-index: 2; inset: 64px 0 0; padding: 0; border: 0; background: #24193666; }
 .message-stream { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; padding: 18px; }
 .empty-state { display: grid; justify-items: center; gap: 10px; margin: auto; color: var(--muted); }
@@ -270,20 +262,13 @@ button:disabled { opacity: .55; cursor: default; }
 .admin-row > div { flex: 1 1 115px; }
 
 @media (max-width: 900px) {
-  .app-frame { position: relative; grid-template-columns: minmax(0, 1fr); }
-  .chat-view { grid-column: 1; }
-  .chat-header { height: 64px; flex-shrink: 0; }
+  .app-frame { position: relative; }
   .sidebar {
     position: absolute;
-    grid-area: auto;
     z-index: 3;
-    top: 64px;
     bottom: 0;
-    left: 0;
-    width: min(310px, 90vw);
     box-shadow: 0 10px 34px #24193624;
   }
-  .details-panel { right: 0; left: auto; }
 }
 
 @media (max-width: 660px) {

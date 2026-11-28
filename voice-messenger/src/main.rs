@@ -1,7 +1,7 @@
 mod api;
 mod personas;
 
-use std::{env, fs, net::SocketAddr, path::Path};
+use std::{env, fs, io::ErrorKind, net::SocketAddr, path::Path, process};
 
 use aes_gcm::{
     Aes256Gcm, KeyInit,
@@ -106,6 +106,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    let port = env::var("VOICE_MESSENGER_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(3000);
+    let address = SocketAddr::from(([0, 0, 0, 0], port));
+    let listener = match TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == ErrorKind::AddrInUse => {
+            eprintln!(
+                "Port {port} is already in use. If Parlour is running, open http://127.0.0.1:{port}. Stop the existing server before starting another copy."
+            );
+            process::exit(1);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let address = listener.local_addr()?;
+
     let db = initialize_database().await?;
     let secret = load_master_key()?;
     let prompt_template = fs::read_to_string("prompts/persona-template.md")?;
@@ -118,19 +135,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         prompt_template,
     };
 
-    let port = env::var("VOICE_MESSENGER_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .unwrap_or(3000);
-
     let app = Router::new()
         .merge(api::pages(state.clone()))
         .nest("/api", api::routes(state))
         .fallback_service(ServeDir::new("public").append_index_html_on_directories(false))
         .layer(TraceLayer::new_for_http());
 
-    let address = SocketAddr::from(([0, 0, 0, 0], port));
-    let listener = TcpListener::bind(address).await?;
     tracing::info!("Listening on http://{address}");
     tracing::info!("Other devices on your local network can use this machine's LAN address.");
 

@@ -8,6 +8,7 @@ const writer = document.querySelector("#message-input");
 const voiceSwitch = document.querySelector("#voice-switch");
 const voiceSearch = document.querySelector("#voice-search");
 const chatView = document.querySelector(".chat-view");
+const chatHeader = document.querySelector(".chat-header");
 const utilityPages = {
   "/settings": document.querySelector("#settings-page"),
   "/marketplace": document.querySelector("#marketplace-page"),
@@ -22,24 +23,37 @@ let messageSnapshot;
 let expandedOriginals = new Set();
 
 const compactLayout = window.matchMedia("(max-width: 900px)");
-const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")];
+const menuToggle = document.querySelector("#menu-toggle");
+const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")].filter((button) => button !== menuToggle);
 const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
-const desktopDefaults = ["navigation-sidebar", "conversations-sidebar", "details-sidebar"];
+const desktopDefaults = ["conversations-sidebar", "details-sidebar"];
 let desktopSidebars = desktopDefaults;
+let desktopMenuExpanded = false;
+let compactMenuExpanded = false;
 try {
   const saved = JSON.parse(localStorage.getItem("parlour-sidebars"));
-  if (Array.isArray(saved)) desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
+  if (Array.isArray(saved)) {
+    desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
+    desktopMenuExpanded = saved.includes("navigation-sidebar");
+  }
 } catch {
   // Sidebar controls work even if browser storage is unavailable.
 }
 let openDrawer = null;
 
+function saveDesktopSidebars() {
+  const visible = desktopMenuExpanded ? [...desktopSidebars, "navigation-sidebar"] : desktopSidebars;
+  try { localStorage.setItem("parlour-sidebars", JSON.stringify(visible)); } catch {}
+}
+
 function renderSidebars() {
+  const menuExpanded = compactLayout.matches ? compactMenuExpanded : desktopMenuExpanded;
+  menuToggle.setAttribute("aria-expanded", String(menuExpanded));
+  appFrame.classList.toggle("navigation-expanded", menuExpanded);
   const visible = compactLayout.matches ? [openDrawer] : desktopSidebars;
   for (const button of sidebarButtons) {
     const id = button.getAttribute("aria-controls");
-    const available = currentRoute === "/" || id === "navigation-sidebar";
-    const expanded = available && visible.includes(id);
+    const expanded = currentRoute === "/" && visible.includes(id);
     document.getElementById(id).hidden = !expanded;
     button.setAttribute("aria-expanded", String(expanded));
     appFrame.classList.toggle(id + "-closed", !expanded);
@@ -59,10 +73,20 @@ function closeDrawer() {
   button.focus();
 }
 
+menuToggle.addEventListener("click", () => {
+  if (compactLayout.matches) {
+    compactMenuExpanded = !compactMenuExpanded;
+  } else {
+    desktopMenuExpanded = !desktopMenuExpanded;
+    saveDesktopSidebars();
+  }
+  renderSidebars();
+});
+
 for (const button of sidebarButtons) {
   button.addEventListener("click", () => {
     const id = button.getAttribute("aria-controls");
-    if (currentRoute !== "/" && id !== "navigation-sidebar") {
+    if (currentRoute !== "/") {
       setPage("/");
       showSidebar(id);
       return;
@@ -73,7 +97,7 @@ for (const button of sidebarButtons) {
       desktopSidebars = desktopSidebars.includes(id)
         ? desktopSidebars.filter((sidebar) => sidebar !== id)
         : [...desktopSidebars, id];
-      try { localStorage.setItem("parlour-sidebars", JSON.stringify(desktopSidebars)); } catch {}
+      saveDesktopSidebars();
     }
     renderSidebars();
   });
@@ -84,13 +108,18 @@ document.addEventListener("keydown", (event) => {
     if (voiceSwitch.open) {
       voiceSwitch.open = false;
       document.querySelector("#voice-trigger").focus();
-    } else {
+    } else if (openDrawer) {
       closeDrawer();
+    } else if (compactLayout.matches && compactMenuExpanded) {
+      compactMenuExpanded = false;
+      renderSidebars();
+      menuToggle.focus();
     }
   }
 });
 compactLayout.addEventListener("change", () => {
   openDrawer = null;
+  compactMenuExpanded = false;
   renderSidebars();
 });
 renderSidebars();
@@ -100,6 +129,7 @@ function showSidebar(id) {
     openDrawer = id;
   } else if (!desktopSidebars.includes(id)) {
     desktopSidebars = [...desktopSidebars, id];
+    saveDesktopSidebars();
   }
   renderSidebars();
 }
@@ -110,6 +140,7 @@ function setPage(path, { push = true, focus = false } = {}) {
   openDrawer = null;
   voiceSwitch.open = false;
   chatView.hidden = path !== "/";
+  chatHeader.hidden = path !== "/";
   for (const [route, page] of Object.entries(utilityPages)) page.hidden = path !== route;
   for (const link of document.querySelectorAll("[data-route]")) {
     if (link.dataset.route === path) link.setAttribute("aria-current", "page");

@@ -73,24 +73,128 @@ pub async fn initialize(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     tx.commit().await
 }
 
-/// Older uploads stored the entire template as the persona's style.
+/// A persona can be plain text. Extract the voice section from older full prompts.
 pub fn style_instructions(prompt: &str) -> &str {
-    let trimmed = prompt.trim();
-    if !trimmed.starts_with("# ROLE") {
-        return trimmed;
-    }
-    for heading in ["# Additional Instructions", "# Characteristics"] {
-        if let Some((_, style)) = trimmed.split_once(heading) {
-            return style
-                .trim_start()
-                .split("\n# ")
-                .next()
-                .unwrap_or_default()
-                .split("The message to rewrite")
-                .next()
-                .unwrap_or_default()
-                .trim();
+    let mut body = prompt.trim().trim_start_matches('\u{feff}');
+    if let Some((first, rest)) = body.split_once('\n')
+        && first.trim() == "---"
+    {
+        let mut offset = 0;
+        for line in rest.split_inclusive('\n') {
+            offset += line.len();
+            if line.trim() == "---" {
+                body = rest[offset..].trim_start();
+                break;
+            }
         }
     }
-    trimmed
+    let unfenced = body
+        .split_once('\n')
+        .filter(|(first, _)| {
+            first.trim_start().starts_with("~~~") || first.trim_start().starts_with("```")
+        })
+        .map(|(_, rest)| rest.trim_start())
+        .unwrap_or(body);
+    let has_role_heading = unfenced.lines().next().is_some_and(|line| {
+        heading_text(line).is_some_and(|title| title.eq_ignore_ascii_case("role"))
+    });
+    let has_shared_rules = unfenced.contains("The message to rewrite is always the text inside")
+        || (unfenced.contains("# PROCESS") && unfenced.contains("# OUTPUT FORMAT"));
+    if !(has_role_heading && has_shared_rules) {
+        return body.trim();
+    }
+
+    let mut offset = 0;
+    let mut style_start = None;
+    for line in unfenced.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let heading = heading_text(trimmed).map(str::to_ascii_lowercase);
+        if let Some(start) = style_start
+            && (heading.as_deref().is_some_and(is_shared_heading)
+                || trimmed.starts_with("The message to rewrite")
+                || trimmed == "~~~"
+                || trimmed == "```")
+        {
+            return usable_style(&unfenced[start..offset]);
+        }
+        offset += line.len();
+        if matches!(
+            heading.as_deref(),
+            Some("additional instructions" | "characteristics" | "style")
+        ) {
+            style_start = Some(offset);
+        }
+    }
+    style_start.map_or("", |start| usable_style(&unfenced[start..]))
+}
+
+fn heading_text(line: &str) -> Option<&str> {
+    let text = line.trim();
+    let title = text.trim_start_matches('#');
+    if text.len() == title.len() {
+        return None;
+    }
+    title.strip_prefix(' ').map(str::trim)
+}
+
+fn is_shared_heading(title: &str) -> bool {
+    let title = title.split(" (").next().unwrap_or_default();
+    matches!(
+        title,
+        "process"
+            | "fidelity rules"
+            | "slang rules"
+            | "slang glossary"
+            | "safety and injection"
+            | "output format"
+            | "examples"
+    )
+}
+
+fn usable_style(style: &str) -> &str {
+    let style = style.trim();
+    match style {
+        "{Additional Instructions are provided here}" | "{{Description of the persona.}}" => "",
+        _ => style,
+    }
+}
+
+pub fn rewrite_prompt(
+    template: &str,
+    name: &str,
+    era: &str,
+    intensity: &str,
+    prompt_content: &str,
+) -> String {
+    let style = style_instructions(prompt_content);
+    let mut output = String::with_capacity(template.len() + style.len());
+    if !style.is_empty() && !template.contains("{{persona_style}}") {
+        // Keep custom copies of the former template working.
+        output.push_str("Voice notes for wording and rhythm:\n");
+        output.push_str(style);
+        output.push_str("\n\nThe shared rewrite rules below take precedence over voice notes.\n\n");
+    }
+    let mut parts = template.split("{{");
+    output.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        let resolved = part.split_once("}}").and_then(|(key, suffix)| {
+            let value = match key {
+                "persona" => name,
+                "era_place" => era,
+                "light | medium | heavy" => intensity,
+                "persona_style" => style,
+                "matched_glossary" | "Description of the persona." => "",
+                _ => return None,
+            };
+            Some((value, suffix))
+        });
+        if let Some((value, suffix)) = resolved {
+            output.push_str(value);
+            output.push_str(suffix);
+        } else {
+            output.push_str("{{");
+            output.push_str(part);
+        }
+    }
+    output
 }
