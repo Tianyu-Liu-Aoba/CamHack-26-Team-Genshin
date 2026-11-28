@@ -6,7 +6,7 @@ function reportAdminError(error) {
   showToast(error.message);
 }
 
-function adminRow(container, titleText, detailText, action) {
+function adminRow(container, titleText, detailText, actions = []) {
   const row = document.createElement("div");
   row.className = "admin-row";
   const copy = document.createElement("div");
@@ -16,7 +16,7 @@ function adminRow(container, titleText, detailText, action) {
   detail.textContent = detailText;
   copy.append(title, detail);
   row.append(copy);
-  if (action) {
+  for (const action of actions) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "outline-button";
@@ -41,14 +41,28 @@ function renderProviders(providers) {
   list.replaceChildren();
   for (const provider of providers) {
     const detail = provider.is_default ? `${provider.base_url} · Default` : provider.base_url;
-    const action = provider.is_default ? undefined : {
+    const actions = [];
+    if (!provider.is_default) actions.push({
       label: "Make default",
       run: async () => {
         await api(`/admin/providers/${provider.id}/default`, { method: "POST" });
         await loadAdmin();
       },
-    };
-    adminRow(list, `${provider.name} · ${provider.model}`, detail, action);
+    });
+    actions.push({
+      label: "Remove",
+      run: () => showDialog({
+        title: `Remove ${provider.model}?`,
+        message: "This removes the connection and its saved key. Usage history stays available.",
+        action: "Remove model",
+        danger: true,
+        onSubmit: async () => {
+          await api(`/admin/providers/${provider.id}`, { method: "DELETE" });
+          await loadAdmin();
+        },
+      }),
+    });
+    adminRow(list, `${provider.name} · ${provider.model}`, detail, actions);
   }
 }
 
@@ -108,7 +122,7 @@ function renderAccounts(users, currentUser) {
         await loadAdmin();
       },
     };
-    adminRow(list, user.username, `${user.is_admin ? "Admin" : "Member"} · ${user.disabled ? "Disabled" : "Active"}`, action);
+    adminRow(list, user.username, `${user.is_admin ? "Admin" : "Member"} · ${user.disabled ? "Disabled" : "Active"}`, action ? [action] : []);
   }
 }
 
@@ -121,14 +135,19 @@ function renderSharedPersonas(personas) {
   }
   for (const persona of personas) {
     const detail = [persona.era_place, persona.owner].filter(Boolean).join(" · ");
-    adminRow(list, persona.name, detail, {
+    adminRow(list, persona.name, detail, [{
       label: "Remove",
-      run: async () => {
-        if (!window.confirm(`Remove ${persona.name} from the shared library?`)) return;
-        await api(`/admin/personas/${persona.id}`, { method: "DELETE" });
-        await loadAdmin();
-      },
-    });
+      run: () => showDialog({
+        title: `Remove ${persona.name}?`,
+        message: "This removes the persona from the marketplace and clears it from conversations that use it.",
+        action: "Remove persona",
+        danger: true,
+        onSubmit: async () => {
+          await api(`/admin/personas/${persona.id}`, { method: "DELETE" });
+          await loadAdmin();
+        },
+      }),
+    }]);
   }
 }
 

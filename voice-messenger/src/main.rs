@@ -1,6 +1,7 @@
 mod api;
+mod personas;
 
-use std::{env, fs, net::SocketAddr, path::Path};
+use std::{env, fs, io::ErrorKind, net::SocketAddr, path::Path, process};
 
 use aes_gcm::{
     Aes256Gcm, KeyInit,
@@ -88,10 +89,12 @@ async fn initialize_database() -> Result<SqlitePool, Box<dyn std::error::Error>>
         "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id), persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL, original_text TEXT NOT NULL, rewritten_text TEXT NOT NULL, created_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, model TEXT NOT NULL, encrypted_key TEXT NOT NULL, input_cost_million REAL NOT NULL DEFAULT 0, output_cost_million REAL NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, is_default INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS usage_events (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, estimated_cost REAL NOT NULL DEFAULT 0, succeeded INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY)",
     ];
     for statement in schema {
         sqlx::query(statement).execute(&pool).await?;
     }
+    personas::initialize(&pool).await?;
     Ok(pool)
 }
 
@@ -102,6 +105,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+
+    let port = env::var("VOICE_MESSENGER_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(3000);
+    let address = SocketAddr::from(([0, 0, 0, 0], port));
+    let listener = match TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == ErrorKind::AddrInUse => {
+            eprintln!(
+                "Port {port} is already in use. If Parlour is running, open http://127.0.0.1:{port}. Stop the existing server before starting another copy."
+            );
+            process::exit(1);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let address = listener.local_addr()?;
 
     let db = initialize_database().await?;
     let secret = load_master_key()?;
@@ -115,19 +135,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         prompt_template,
     };
 
-    let port = env::var("VOICE_MESSENGER_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .unwrap_or(3000);
-
     let app = Router::new()
         .merge(api::pages(state.clone()))
         .nest("/api", api::routes(state))
         .fallback_service(ServeDir::new("public").append_index_html_on_directories(false))
         .layer(TraceLayer::new_for_http());
 
-    let address = SocketAddr::from(([0, 0, 0, 0], port));
-    let listener = TcpListener::bind(address).await?;
     tracing::info!("Listening on http://{address}");
     tracing::info!("Other devices on your local network can use this machine's LAN address.");
 

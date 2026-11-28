@@ -48,6 +48,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/messages/{id}", delete(recall_message))
         .route("/admin/login", post(admin_login))
         .route("/admin/providers", get(list_providers).post(add_provider))
+        .route("/admin/providers/{id}", delete(remove_provider))
         .route("/admin/providers/{id}/default", post(set_default_provider))
         .route("/admin/usage", get(admin_usage))
         .route("/admin/users", get(admin_users))
@@ -60,6 +61,8 @@ pub fn routes(state: AppState) -> Router {
 pub fn pages(state: AppState) -> Router {
     Router::new()
         .route("/", get(chat_page))
+        .route("/settings", get(chat_page))
+        .route("/marketplace", get(chat_page))
         .route("/index.html", get(|| async { Redirect::to("/") }))
         .route("/setup", get(setup_page))
         .route("/admin", get(admin_page))
@@ -513,7 +516,6 @@ struct PersonaRow {
     name: String,
     era_place: String,
     description: String,
-    prompt_content: String,
     visibility: String,
 }
 
@@ -531,7 +533,7 @@ async fn list_personas(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
-    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,prompt_content,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
+    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
         .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
         json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility})).collect::<Vec<_>>()}),
@@ -551,9 +553,15 @@ async fn create_persona(
     if input.visibility != "private" && input.visibility != "shared" {
         return Err(ApiError::bad("Choose private or shared visibility"));
     }
+    let style = crate::personas::style_instructions(input.prompt_content.as_deref().unwrap_or(""));
+    if input.prompt_content.is_some() && style.is_empty() {
+        return Err(ApiError::bad(
+            "Add the persona's voice notes to the file before uploading.",
+        ));
+    }
     let id = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO personas(id,owner_id,name,era_place,description,prompt_content,visibility,created_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(input.prompt_content.unwrap_or_default()).bind(input.visibility).bind(now())
+        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(style).bind(input.visibility).bind(now())
         .execute(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(json!({"id":id,"name":name})))
 }
@@ -736,7 +744,6 @@ async fn current_persona(
 #[derive(FromRow)]
 struct ProviderRow {
     id: String,
-    name: String,
     base_url: String,
     model: String,
     encrypted_key: String,
@@ -747,12 +754,9 @@ struct ProviderRow {
 #[derive(FromRow)]
 struct ActivePersona {
     id: String,
-    owner_id: Option<String>,
     name: String,
     era_place: String,
-    description: String,
     prompt_content: String,
-    visibility: String,
     intensity: String,
 }
 
@@ -780,30 +784,26 @@ async fn send_message(
         .unwrap_or_default()
         .trim()
         .to_owned();
-    if original.is_empty() || original.len() > 12000 {
+    if original.is_empty() || original.chars().count() > 12000 {
         return Err(ApiError::bad(
             "Write a message between 1 and 12,000 characters",
         ));
     }
-    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.owner_id,p.name,p.era_place,p.description,p.prompt_content,p.visibility,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
+    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
         .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
-    let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,name,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
+    let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
         .fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("No AI provider is configured. Ask an admin to add one."))?;
     let api_key =
         decrypt_secret(&state.secret, &provider.encrypted_key).map_err(ApiError::internal)?;
-    let system_prompt = state
-        .prompt_template
-        .replace("{{persona}}", &persona.name)
-        .replace("{{era_place}}", &persona.era_place)
-        .replace("{{light | medium | heavy}}", &persona.intensity)
-        .replace("{{Description of the persona.}}", &persona.description)
-        .replace("{{matched_glossary}}", "")
-        + &format!(
-            "\n\nAdditional persona instructions:\n{}",
-            persona.prompt_content
-        );
+    let system_prompt = crate::personas::rewrite_prompt(
+        &state.prompt_template,
+        &persona.name,
+        &persona.era_place,
+        &persona.intensity,
+        &persona.prompt_content,
+    );
     let safe_message = original
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -851,28 +851,6 @@ async fn send_message(
                     ),
                 )
             })?;
-            let content = payload.pointer("/choices/0/message/content").and_then(Value::as_str).ok_or_else(|| ApiError(StatusCode::BAD_GATEWAY, format!("The provider response did not contain rewritten text.\nOriginal message: {original}")))?;
-            let structured: Value = serde_json::from_str(content).map_err(|_| ApiError(StatusCode::BAD_GATEWAY, format!("The model response did not match the persona JSON format.\nOriginal message: {original}")))?;
-            let is_serious = structured
-                .get("serious")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let generated = structured
-                .get("rewritten")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let rewritten = if is_serious {
-                original.clone()
-            } else {
-                generated
-            };
-            if rewritten.trim().is_empty() {
-                return Err(ApiError(
-                    StatusCode::BAD_GATEWAY,
-                    format!("The model returned an empty rewrite.\nOriginal message: {original}"),
-                ));
-            }
             let input_tokens = payload
                 .pointer("/usage/prompt_tokens")
                 .and_then(Value::as_i64)
@@ -881,6 +859,29 @@ async fn send_message(
                 .pointer("/usage/completion_tokens")
                 .and_then(Value::as_i64)
                 .unwrap_or(0);
+            let rewritten = match parse_rewrite(&payload, &original) {
+                Ok(text) => text,
+                Err(cause) => {
+                    let cost = (input_tokens as f64 * provider.input_cost_million
+                        + output_tokens as f64 * provider.output_cost_million)
+                        / 1_000_000.0;
+                    record_usage(
+                        &state,
+                        &user.id,
+                        &provider.id,
+                        input_tokens,
+                        output_tokens,
+                        cost,
+                        false,
+                        cause,
+                    )
+                    .await?;
+                    return Err(ApiError(
+                        StatusCode::BAD_GATEWAY,
+                        format!("{cause}\nOriginal message: {original}"),
+                    ));
+                }
+            };
             (rewritten, input_tokens, output_tokens)
         }
         Err(error) => {
@@ -915,6 +916,44 @@ async fn send_message(
     Ok(Json(
         json!({"message":{"id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewritten,"created_at":timestamp},"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}}),
     ))
+}
+
+fn parse_rewrite(payload: &Value, original: &str) -> Result<String, &'static str> {
+    let choice = payload
+        .pointer("/choices/0")
+        .ok_or("The provider did not return a rewrite.")?;
+    match choice.get("finish_reason").and_then(Value::as_str) {
+        Some("length" | "max_tokens") => {
+            return Err(
+                "The model ran out of output space. Your draft is still here. Try a shorter message or a model with a higher output limit.",
+            );
+        }
+        Some("content_filter") => {
+            return Err("The model declined this rewrite. Your draft is still here.");
+        }
+        _ => {}
+    }
+    let content = choice
+        .pointer("/message/content")
+        .and_then(Value::as_str)
+        .ok_or("The provider did not return a rewrite.")?
+        .trim();
+    let content = content
+        .strip_prefix("```json")
+        .or_else(|| content.strip_prefix("```"))
+        .and_then(|body| body.strip_suffix("```"))
+        .unwrap_or(content);
+    let parsed: Value = serde_json::from_str(content)
+        .map_err(|_| "The model did not return a complete rewrite. Your draft is still here.")?;
+    if parsed.get("serious").and_then(Value::as_bool) == Some(true) {
+        return Ok(original.to_owned());
+    }
+    parsed
+        .get("rewritten")
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_owned)
+        .ok_or("The model returned an empty rewrite. Your draft is still here.")
 }
 
 fn provider_error_cause(status: u16, body: &str) -> String {
@@ -980,7 +1019,7 @@ async fn list_providers(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     admin_user(&state, &headers).await?;
-    let rows = sqlx::query_as::<_, (String,String,String,String,f64,f64,i64,i64)>("SELECT id,name,base_url,model,input_cost_million,output_cost_million,enabled,is_default FROM providers ORDER BY created_at DESC")
+    let rows = sqlx::query_as::<_, (String,String,String,String,f64,f64,i64,i64)>("SELECT id,name,base_url,model,input_cost_million,output_cost_million,enabled,is_default FROM providers WHERE enabled=1 ORDER BY created_at DESC,id DESC")
         .fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
         json!({"providers":rows.into_iter().map(|(id,name,base_url,model,input_cost,output_cost,enabled,is_default)| json!({"id":id,"name":name,"base_url":base_url,"model":model,"input_cost_million":input_cost,"output_cost_million":output_cost,"enabled":enabled!=0,"is_default":is_default!=0,"key_saved":true})).collect::<Vec<_>>()}),
@@ -1043,7 +1082,7 @@ async fn set_default_provider(
         .execute(&mut *tx)
         .await
         .map_err(ApiError::internal)?;
-    let updated = sqlx::query("UPDATE providers SET is_default=1,enabled=1 WHERE id=?")
+    let updated = sqlx::query("UPDATE providers SET is_default=1 WHERE id=? AND enabled=1")
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -1052,6 +1091,37 @@ async fn set_default_provider(
     if updated == 0 {
         return Err(ApiError::not_found());
     }
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn remove_provider(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    admin_user(&state, &headers).await?;
+    let mut tx = state.db.begin().await.map_err(ApiError::internal)?;
+    // Keep the row for past and in-flight usage records, and erase the stored key.
+    let removed = sqlx::query(
+        "UPDATE providers SET enabled=0,is_default=0,encrypted_key='' WHERE id=? AND enabled=1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?
+    .rows_affected();
+    if removed == 0 {
+        return Err(ApiError::not_found());
+    }
+    sqlx::query(
+        "UPDATE providers SET is_default=1 WHERE id=(
+           SELECT id FROM providers WHERE enabled=1 ORDER BY created_at DESC,id DESC LIMIT 1
+         ) AND NOT EXISTS(SELECT 1 FROM providers WHERE enabled=1 AND is_default=1)",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(json!({"ok":true})))
 }
@@ -1130,7 +1200,7 @@ async fn admin_personas(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     admin_user(&state, &headers).await?;
-    let rows = sqlx::query_as::<_, (String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,u.username FROM personas p JOIN users u ON u.id=p.owner_id WHERE p.visibility='shared' ORDER BY p.name")
+    let rows = sqlx::query_as::<_, (String,String,String,String,String)>("SELECT p.id,p.name,p.era_place,p.description,COALESCE(u.username,'Parlour') FROM personas p LEFT JOIN users u ON u.id=p.owner_id WHERE p.visibility='shared' ORDER BY p.name")
         .fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
         json!({"personas":rows.into_iter().map(|(id,name,era_place,description,owner)| json!({"id":id,"name":name,"era_place":era_place,"description":description,"owner":owner})).collect::<Vec<_>>()}),

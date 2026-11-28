@@ -4,33 +4,56 @@ const authForm = document.querySelector("#auth-form");
 const conversationList = document.querySelector("#conversation-list");
 const messageStream = document.querySelector("#message-stream");
 const composer = document.querySelector("#composer");
-const personaSelect = document.querySelector("#persona-select");
-const intensitySelect = document.querySelector("#intensity-select");
-const personaFile = document.querySelector("#persona-file");
+const writer = document.querySelector("#message-input");
+const voiceSwitch = document.querySelector("#voice-switch");
+const voiceSearch = document.querySelector("#voice-search");
+const chatView = document.querySelector(".chat-view");
+const chatHeader = document.querySelector(".chat-header");
+const utilityPages = {
+  "/settings": document.querySelector("#settings-page"),
+  "/marketplace": document.querySelector("#marketplace-page"),
+};
+let currentRoute = Object.hasOwn(utilityPages, location.pathname) ? location.pathname : "/";
+let marketFilter = "shared";
 let authMode = "login";
 let currentUser;
 let activeConversation;
 let personas = [];
 let messageSnapshot;
+let expandedOriginals = new Set();
 
 const compactLayout = window.matchMedia("(max-width: 900px)");
-const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")];
+const menuToggle = document.querySelector("#menu-toggle");
+const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")].filter((button) => button !== menuToggle);
 const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
-const desktopDefaults = ["navigation-sidebar", "conversations-sidebar", "details-sidebar"];
+const desktopDefaults = ["conversations-sidebar", "details-sidebar"];
 let desktopSidebars = desktopDefaults;
+let desktopMenuExpanded = false;
+let compactMenuExpanded = false;
 try {
   const saved = JSON.parse(localStorage.getItem("parlour-sidebars"));
-  if (Array.isArray(saved)) desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
+  if (Array.isArray(saved)) {
+    desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
+    desktopMenuExpanded = saved.includes("navigation-sidebar");
+  }
 } catch {
   // Sidebar controls work even if browser storage is unavailable.
 }
 let openDrawer = null;
 
+function saveDesktopSidebars() {
+  const visible = desktopMenuExpanded ? [...desktopSidebars, "navigation-sidebar"] : desktopSidebars;
+  try { localStorage.setItem("parlour-sidebars", JSON.stringify(visible)); } catch {}
+}
+
 function renderSidebars() {
+  const menuExpanded = compactLayout.matches ? compactMenuExpanded : desktopMenuExpanded;
+  menuToggle.setAttribute("aria-expanded", String(menuExpanded));
+  appFrame.classList.toggle("navigation-expanded", menuExpanded);
   const visible = compactLayout.matches ? [openDrawer] : desktopSidebars;
   for (const button of sidebarButtons) {
     const id = button.getAttribute("aria-controls");
-    const expanded = visible.includes(id);
+    const expanded = currentRoute === "/" && visible.includes(id);
     document.getElementById(id).hidden = !expanded;
     button.setAttribute("aria-expanded", String(expanded));
     appFrame.classList.toggle(id + "-closed", !expanded);
@@ -39,6 +62,7 @@ function renderSidebars() {
   sidebarBackdrop.hidden = !drawerVisible;
   messageStream.inert = drawerVisible;
   document.querySelector("#composer-wrap").inert = drawerVisible;
+  for (const page of Object.values(utilityPages)) page.inert = drawerVisible;
 }
 
 function closeDrawer() {
@@ -49,29 +73,114 @@ function closeDrawer() {
   button.focus();
 }
 
+menuToggle.addEventListener("click", () => {
+  if (compactLayout.matches) {
+    compactMenuExpanded = !compactMenuExpanded;
+  } else {
+    desktopMenuExpanded = !desktopMenuExpanded;
+    saveDesktopSidebars();
+  }
+  renderSidebars();
+});
+
 for (const button of sidebarButtons) {
   button.addEventListener("click", () => {
     const id = button.getAttribute("aria-controls");
+    if (currentRoute !== "/") {
+      setPage("/");
+      showSidebar(id);
+      return;
+    }
     if (compactLayout.matches) {
       openDrawer = openDrawer === id ? null : id;
     } else {
       desktopSidebars = desktopSidebars.includes(id)
         ? desktopSidebars.filter((sidebar) => sidebar !== id)
         : [...desktopSidebars, id];
-      try { localStorage.setItem("parlour-sidebars", JSON.stringify(desktopSidebars)); } catch {}
+      saveDesktopSidebars();
     }
     renderSidebars();
   });
 }
 sidebarBackdrop.addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeDrawer();
+  if (!event.defaultPrevented && event.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (voiceSwitch.open) {
+      voiceSwitch.open = false;
+      document.querySelector("#voice-trigger").focus();
+    } else if (openDrawer) {
+      closeDrawer();
+    } else if (compactLayout.matches && compactMenuExpanded) {
+      compactMenuExpanded = false;
+      renderSidebars();
+      menuToggle.focus();
+    }
+  }
 });
 compactLayout.addEventListener("change", () => {
   openDrawer = null;
+  compactMenuExpanded = false;
   renderSidebars();
 });
 renderSidebars();
+
+function showSidebar(id) {
+  if (compactLayout.matches) {
+    openDrawer = id;
+  } else if (!desktopSidebars.includes(id)) {
+    desktopSidebars = [...desktopSidebars, id];
+    saveDesktopSidebars();
+  }
+  renderSidebars();
+}
+
+function setPage(path, { push = true, focus = false } = {}) {
+  if (push && path !== location.pathname) history.pushState(null, "", path);
+  currentRoute = path;
+  openDrawer = null;
+  voiceSwitch.open = false;
+  chatView.hidden = path !== "/";
+  chatHeader.hidden = path !== "/";
+  for (const [route, page] of Object.entries(utilityPages)) page.hidden = path !== route;
+  for (const link of document.querySelectorAll("[data-route]")) {
+    if (link.dataset.route === path) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (path === "/marketplace") renderMarketplace();
+  renderSidebars();
+  if (focus) utilityPages[path]?.querySelector("h1").focus();
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("[data-route]");
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  setPage(link.dataset.route, { focus: true });
+  if (currentRoute === "/marketplace") loadPersonas().catch((error) => showToast(error.message));
+});
+window.addEventListener("popstate", () => {
+  setPage(Object.hasOwn(utilityPages, location.pathname) ? location.pathname : "/", { push: false });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!currentUser || event.defaultPrevented || event.isComposing || event.repeat || document.querySelector("dialog[open]")) return;
+  const key = shortcutKey(event);
+  if (!key) return;
+  const id = Object.keys(shortcuts).find((item) => preferences.keys[item] === key);
+  if (!id) return;
+  event.preventDefault();
+  if (id === "settings") {
+    setPage("/settings", { focus: true });
+    return;
+  }
+  setPage("/");
+  if (id === "newChat") createConversation();
+  if (id === "chats") {
+    showSidebar("conversations-sidebar");
+    (conversationList.querySelector("button") ?? document.querySelector("#new-chat")).focus();
+  }
+  if (id === "voice" && activeConversation && !activeConversation.personaPending) voiceSwitch.open = true;
+});
 
 document.querySelector("#auth-switch").addEventListener("click", (event) => {
   const signup = authMode === "login";
@@ -108,6 +217,8 @@ async function enterApp(user) {
   document.querySelector("#profile-name").textContent = user.username;
   document.querySelector("#profile-initial").textContent = user.username[0].toUpperCase();
   document.querySelector("#admin-link").hidden = !user.is_admin;
+  loadPreferences(user.id);
+  setPage(currentRoute, { push: false });
   authScreen.hidden = true;
   appFrame.hidden = false;
   try {
@@ -130,75 +241,179 @@ document.querySelector("#sign-out").addEventListener("click", async () => {
 async function loadPersonas() {
   const result = await api("/personas");
   personas = result.personas;
-  const selected = personaSelect.value;
-  personaSelect.replaceChildren(new Option("Choose voice", ""));
-  personaSelect.options[0].disabled = true;
-  for (const persona of personas) {
-    personaSelect.add(new Option(persona.name, persona.id));
-  }
-  personaSelect.value = personas.some((persona) => persona.id === selected) ? selected : "";
+  renderVoiceOptions();
+  renderMarketplace();
 }
 
 function renderPersona(persona, intensity = "medium") {
-  personaSelect.value = persona?.id ?? "";
-  intensitySelect.value = intensity;
   const pending = Boolean(activeConversation?.personaPending);
-  personaSelect.disabled = pending;
-  intensitySelect.disabled = pending || !persona;
-  document.querySelector("#persona-name").textContent = persona?.name ?? "None selected";
-  const era = document.querySelector("#persona-era");
-  era.textContent = persona?.era_place ?? "";
-  era.hidden = !era.textContent;
+  document.querySelector("#voice-label").textContent = persona?.name ?? "Choose voice";
+  const intensityLabel = document.querySelector("#intensity-label");
+  intensityLabel.textContent = intensity;
+  intensityLabel.hidden = !persona;
+  document.querySelector("#voice-trigger").setAttribute("aria-disabled", String(pending));
+  document.querySelector("#voice-intensity").disabled = pending || !persona;
+  for (const button of document.querySelectorAll("[data-intensity]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.intensity === intensity));
+  }
+  renderVoiceOptions();
 }
 
 async function savePersona(personaId, intensity) {
   const chat = activeConversation;
-  if (!chat || chat.personaPending || !personaId) return;
+  if (!chat || chat.personaPending || !personaId) return false;
   const persona = personas.find((item) => item.id === personaId);
-  if (!persona) return;
+  if (!persona) return false;
   chat.personaPending = true;
-  personaSelect.disabled = true;
-  intensitySelect.disabled = true;
+  renderPersona(chat.persona, chat.persona?.intensity);
   try {
     await api("/conversations/" + chat.id + "/persona", {
       method: "PUT",
       body: JSON.stringify({ persona_id: personaId, intensity }),
     });
     chat.persona = { ...persona, intensity };
+    return true;
   } catch (error) {
     showToast(error.message);
+    return false;
   } finally {
     chat.personaPending = false;
     if (activeConversation === chat) renderPersona(chat.persona, chat.persona?.intensity);
   }
 }
 
-for (const control of [personaSelect, intensitySelect]) {
-  control.addEventListener("change", () => savePersona(personaSelect.value, intensitySelect.value));
+function matchingPersonas(personas, term) {
+  const query = term.trim().toLowerCase();
+  if (!query) return personas;
+  return personas.filter((persona) => [persona.name, persona.era_place, persona.description].some(
+    (part) => part?.toLowerCase().includes(query),
+  ));
 }
 
-document.querySelector("#upload-persona").addEventListener("click", () => personaFile.click());
-personaFile.addEventListener("change", async () => {
-  const file = personaFile.files[0];
-  if (!file) return;
-  try {
-    const content = await file.text();
-    const name = content.match(/^#\s+(.+)$/m)?.[1]?.trim() || file.name.replace(/\.md$/i, "");
-    const era = content.match(/^Era and place:\s*(.+)$/mi)?.[1]?.trim() || "";
-    const description = content.match(/^##?\s*Characteristics\s*\n+([\s\S]*?)(?:\n\s*#|$)/mi)?.[1]?.trim() || "";
-    const visibility = window.confirm("Share this persona? Select Cancel to keep it private.") ? "shared" : "private";
-    const created = await api("/personas", {
-      method: "POST",
-      body: JSON.stringify({ name, era_place: era, description, prompt_content: content, visibility }),
+function renderVoiceOptions() {
+  const list = document.querySelector("#voice-options");
+  list.replaceChildren();
+  const matches = matchingPersonas(personas, voiceSearch.value);
+  if (!matches.length) list.textContent = "No matching personas";
+  for (const persona of matches) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "voice-option";
+    button.disabled = Boolean(activeConversation?.personaPending);
+    const selected = activeConversation?.persona?.id === persona.id;
+    button.setAttribute("aria-pressed", String(selected));
+    const name = document.createElement("strong");
+    name.textContent = persona.name;
+    const caption = document.createElement("span");
+    caption.append(name);
+    const duplicate = personas.some((item) => item.id !== persona.id && item.name === persona.name);
+    if (duplicate) {
+      const source = document.createElement("small");
+      source.textContent = persona.owner_id === null ? "Starter" : persona.owner_id === currentUser?.id ? "Your upload" : "Shared upload";
+      caption.append(source);
+    }
+    button.append(caption);
+    if (selected) button.append(icon("check"));
+    button.addEventListener("click", async () => {
+      const intensity = activeConversation?.persona?.intensity ?? "medium";
+      if (await savePersona(persona.id, intensity)) voiceSearch.focus();
     });
-    await loadPersonas();
-    await savePersona(created.id, intensitySelect.value);
-    showToast("Persona uploaded.");
-  } catch (error) {
-    showToast(error.message);
-  } finally {
-    personaFile.value = "";
+    list.append(button);
   }
+}
+
+voiceSearch.addEventListener("input", renderVoiceOptions);
+document.querySelector("#voice-trigger").addEventListener("click", (event) => {
+  if (activeConversation?.personaPending) event.preventDefault();
+});
+voiceSwitch.addEventListener("toggle", () => {
+  if (voiceSwitch.open) {
+    voiceSearch.value = "";
+    renderVoiceOptions();
+    voiceSearch.focus();
+  }
+});
+document.addEventListener("pointerdown", (event) => {
+  if (voiceSwitch.open && !voiceSwitch.contains(event.target)) voiceSwitch.open = false;
+});
+for (const button of document.querySelectorAll("[data-intensity]")) {
+  button.addEventListener("click", () => savePersona(activeConversation?.persona?.id, button.dataset.intensity));
+}
+
+const marketSearch = document.querySelector("#market-search");
+const marketButtons = [...document.querySelectorAll("[data-market-filter]")];
+
+function renderMarketplace() {
+  const filtered = personas.filter((persona) => marketFilter === "mine"
+    ? persona.owner_id === currentUser?.id
+    : persona.visibility === "shared");
+  const matches = matchingPersonas(filtered, marketSearch.value);
+  const grid = document.querySelector("#market-grid");
+  const empty = document.querySelector("#market-empty");
+  empty.hidden = matches.length > 0;
+  empty.textContent = marketSearch.value ? "No matching personas" : marketFilter === "mine" ? "You haven’t uploaded any personas yet." : "No shared personas";
+  for (const button of marketButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.marketFilter === marketFilter));
+  }
+  grid.replaceChildren();
+  for (const persona of matches) {
+    const card = document.createElement("article");
+    card.className = "persona-card";
+    const mark = document.createElement("span");
+    mark.className = "persona-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = [...persona.name][0]?.toUpperCase() ?? "P";
+    const name = document.createElement("h2");
+    name.textContent = persona.name;
+    card.append(mark, name);
+    if (persona.era_place) {
+      const era = document.createElement("p");
+      era.className = "persona-era";
+      era.textContent = persona.era_place;
+      card.append(era);
+    }
+    if (persona.description) {
+      const description = document.createElement("p");
+      description.textContent = persona.description;
+      card.append(description);
+    }
+    const footer = document.createElement("div");
+    footer.className = "persona-card-actions";
+    const visibility = document.createElement("span");
+    visibility.className = "chip";
+    visibility.textContent = persona.owner_id === null ? "Starter" : persona.visibility === "private" ? "Private" : "Shared";
+    footer.append(visibility);
+    if (activeConversation) {
+      const useVoice = document.createElement("button");
+      useVoice.type = "button";
+      useVoice.className = "outline-button";
+      useVoice.textContent = "Use in chat";
+      useVoice.addEventListener("click", async () => {
+        useVoice.disabled = true;
+        if (await savePersona(persona.id, activeConversation?.persona?.intensity ?? "medium")) setPage("/");
+        useVoice.disabled = false;
+      });
+      footer.append(useVoice);
+    }
+    card.append(footer);
+    grid.append(card);
+  }
+}
+
+marketSearch.addEventListener("input", renderMarketplace);
+for (const button of marketButtons) {
+  button.addEventListener("click", () => {
+    marketFilter = button.dataset.marketFilter;
+    renderMarketplace();
+  });
+}
+document.querySelector("#upload-persona").addEventListener("click", () => {
+  openPersonaUpload(async () => {
+    marketFilter = "mine";
+    marketSearch.value = "";
+    try { await loadPersonas(); }
+    catch (error) { showToast(error.message); }
+  });
 });
 
 function setEmptyMessage(text) {
@@ -218,7 +433,7 @@ async function loadConversations(openId) {
   if (chat) {
     await openConversation(chat);
   } else {
-    document.querySelector("#room-members").replaceChildren();
+    renderConversationDetails(null);
     const empty = setEmptyMessage("No conversations");
     const button = document.createElement("button");
     button.type = "button";
@@ -246,17 +461,14 @@ function renderConversations() {
 }
 
 async function openConversation(chat) {
+  if (activeConversation?.id !== chat.id) expandedOriginals = new Set();
   activeConversation = chat;
+  voiceSwitch.open = false;
   messageSnapshot = undefined;
   renderConversations();
   document.querySelector("#chat-title").textContent = chat.title || "Conversation";
   document.querySelector("#composer-wrap").hidden = false;
-  const members = chat.members.map((username) => {
-    const member = document.createElement("li");
-    member.textContent = username === currentUser.username ? username + " · You" : username;
-    return member;
-  });
-  document.querySelector("#room-members").replaceChildren(...members);
+  renderConversationDetails(chat);
   messageStream.replaceChildren();
   chat.personaPending = true;
   renderPersona(chat.persona, chat.persona?.intensity);
@@ -270,6 +482,24 @@ async function openConversation(chat) {
     if (activeConversation === chat) renderPersona(chat.persona, chat.persona?.intensity);
   }
   await loadMessages();
+}
+
+function renderConversationDetails(chat) {
+  document.querySelector("#chat-details").hidden = !chat;
+  document.querySelector("#no-chat-details").hidden = Boolean(chat);
+  if (!chat) return;
+  document.querySelector("#details-kind").textContent = chat.members.length > 2 ? "Group chat" : "Direct chat";
+  document.querySelector("#details-name").textContent = chat.title;
+  document.querySelector("#details-date").textContent = new Date(chat.created_at * 1000).toLocaleDateString(
+    undefined, { dateStyle: "medium" },
+  );
+  document.querySelector("#details-count").textContent = chat.members.length;
+  const members = chat.members.map((username) => {
+    const item = document.createElement("li");
+    item.textContent = username === currentUser.username ? username + " · You" : username;
+    return item;
+  });
+  document.querySelector("#room-members").replaceChildren(...members);
 }
 
 async function loadMessages() {
@@ -309,71 +539,116 @@ function renderMessages(messages) {
       recall.type = "button";
       recall.className = "text-button";
       recall.textContent = "Recall";
-      recall.addEventListener("click", async () => {
-        if (!window.confirm("Recall this message for everyone?")) return;
-        try {
+      recall.addEventListener("click", () => showDialog({
+        title: "Recall this message?",
+        message: "The message will disappear for everyone in this chat.",
+        action: "Recall",
+        danger: true,
+        onSubmit: async () => {
           await api("/messages/" + message.id, { method: "DELETE" });
+          expandedOriginals.delete(message.id);
           await loadMessages();
-        } catch (error) {
-          showToast(error.message);
-        }
-      });
+        },
+      }));
       metadata.append(recall);
     }
     const bubble = document.createElement("button");
     bubble.type = "button";
     bubble.className = "message-bubble";
     bubble.textContent = message.rewritten;
-    bubble.title = "Show original";
-    bubble.addEventListener("click", () => showToast(message.original));
-    row.append(metadata, bubble);
+    const original = document.createElement("div");
+    original.className = "original-message";
+    original.id = "original-" + message.id;
+    const label = document.createElement("strong");
+    label.textContent = "Original";
+    const text = document.createElement("p");
+    text.textContent = message.original;
+    original.append(label, text);
+    bubble.setAttribute("aria-controls", original.id);
+    const setOriginalVisibility = (open) => {
+      original.hidden = !open;
+      bubble.setAttribute("aria-expanded", String(open));
+      bubble.title = open ? "Hide original" : "Show original";
+    };
+    setOriginalVisibility(expandedOriginals.has(message.id));
+    bubble.addEventListener("click", () => {
+      const open = original.hidden;
+      if (open) expandedOriginals.add(message.id);
+      else expandedOriginals.delete(message.id);
+      setOriginalVisibility(open);
+    });
+    row.append(metadata, bubble, original);
     return row;
   });
   messageStream.replaceChildren(...rows);
   if (atBottom) messageStream.scrollTop = messageStream.scrollHeight;
 }
 
-async function createConversation() {
-  const usernames = window.prompt("Usernames, separated by commas");
-  if (!usernames) return;
-  const title = window.prompt("Conversation name (optional)");
-  if (title === null) return;
-  try {
-    const created = await api("/conversations", {
-      method: "POST",
-      body: JSON.stringify({ title, usernames: usernames.split(",").map((name) => name.trim()).filter(Boolean) }),
-    });
-    closeDrawer();
-    await loadConversations(created.id);
-  } catch (error) {
-    showToast(error.message);
+function createConversation() {
+  const fields = document.createElement("div");
+  fields.className = "dialog-fields";
+  for (const [name, title, placeholder] of [
+    ["usernames", "Usernames", "Separate multiple usernames with commas"],
+    ["title", "Conversation name (optional)", ""],
+  ]) {
+    const label = document.createElement("label");
+    label.textContent = title;
+    const input = document.createElement("input");
+    input.name = name;
+    input.placeholder = placeholder;
+    input.required = name === "usernames";
+    input.autocomplete = "off";
+    label.append(input);
+    fields.append(label);
   }
+  showDialog({
+    title: "New conversation",
+    content: fields,
+    action: "Create",
+    onSubmit: async ({ title, usernames }) => {
+      const created = await api("/conversations", {
+        method: "POST",
+        body: JSON.stringify({ title, usernames: usernames.split(",").map((name) => name.trim()).filter(Boolean) }),
+      });
+      closeDrawer();
+      await loadConversations(created.id);
+    },
+  });
 }
 document.querySelector("#new-chat").addEventListener("click", createConversation);
 
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const input = document.querySelector("#message-input");
-  const draft = input.value;
-  if (!activeConversation || !draft.trim()) return;
+  const submit = composer.querySelector("[type=submit]");
+  const draft = writer.value;
+  if (submit.disabled || !activeConversation || !draft.trim()) return;
   if (activeConversation.personaPending) {
     showToast("Wait for the voice selection to finish.");
     return;
   }
-  const submit = composer.querySelector("[type=submit]");
   submit.disabled = true;
+  submit.textContent = "Rewriting…";
+  composer.setAttribute("aria-busy", "true");
   try {
     await api("/conversations/" + activeConversation.id + "/messages", {
       method: "POST",
       body: JSON.stringify({ original: draft }),
     });
-    if (input.value === draft) input.value = "";
+    if (writer.value === draft) writer.value = "";
     await loadMessages();
   } catch (error) {
     showToast(error.message.replace(/\nOriginal message:[\s\S]*$/, ""));
   } finally {
     submit.disabled = false;
+    submit.textContent = "Send";
+    composer.removeAttribute("aria-busy");
   }
+});
+
+writer.addEventListener("keydown", (event) => {
+  if (!matchesSendShortcut(event)) return;
+  event.preventDefault();
+  composer.requestSubmit();
 });
 
 window.setInterval(() => { if (activeConversation) loadMessages(); }, 1800);
