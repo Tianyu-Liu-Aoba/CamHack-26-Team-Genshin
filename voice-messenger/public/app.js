@@ -1,380 +1,385 @@
-const toast = document.querySelector("#toast");
-let toastTimer;
+const appFrame = document.querySelector("#app-frame");
+const authScreen = document.querySelector("#auth-screen");
+const authForm = document.querySelector("#auth-form");
+const conversationList = document.querySelector("#conversation-list");
+const messageStream = document.querySelector("#message-stream");
+const composer = document.querySelector("#composer");
+const personaSelect = document.querySelector("#persona-select");
+const intensitySelect = document.querySelector("#intensity-select");
+const personaFile = document.querySelector("#persona-file");
 let authMode = "login";
-let currentUser = null;
-let activeConversation = null;
-let conversations = [];
+let currentUser;
+let activeConversation;
 let personas = [];
-let activePersonaIndex = -1;
+let messageSnapshot;
 
-function showToast(message) {
-  toast.textContent = message;
-  toast.classList.add("visible");
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 3600);
+const compactLayout = window.matchMedia("(max-width: 900px)");
+const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")];
+const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
+const desktopDefaults = ["navigation-sidebar", "conversations-sidebar", "details-sidebar"];
+let desktopSidebars = desktopDefaults;
+try {
+  const saved = JSON.parse(localStorage.getItem("parlour-sidebars"));
+  if (Array.isArray(saved)) desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
+} catch {
+  // Sidebar controls work even if browser storage is unavailable.
+}
+let openDrawer = null;
+
+function renderSidebars() {
+  const visible = compactLayout.matches ? [openDrawer] : desktopSidebars;
+  for (const button of sidebarButtons) {
+    const id = button.getAttribute("aria-controls");
+    const expanded = visible.includes(id);
+    document.getElementById(id).hidden = !expanded;
+    button.setAttribute("aria-expanded", String(expanded));
+    appFrame.classList.toggle(id + "-closed", !expanded);
+  }
+  const drawerVisible = compactLayout.matches && Boolean(openDrawer);
+  sidebarBackdrop.hidden = !drawerVisible;
+  messageStream.inert = drawerVisible;
+  document.querySelector("#composer-wrap").inert = drawerVisible;
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, {
-    credentials: "same-origin",
-    ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers ?? {}) },
+function closeDrawer() {
+  if (!openDrawer) return;
+  const button = sidebarButtons.find((item) => item.getAttribute("aria-controls") === openDrawer);
+  openDrawer = null;
+  renderSidebars();
+  button.focus();
+}
+
+for (const button of sidebarButtons) {
+  button.addEventListener("click", () => {
+    const id = button.getAttribute("aria-controls");
+    if (compactLayout.matches) {
+      openDrawer = openDrawer === id ? null : id;
+    } else {
+      desktopSidebars = desktopSidebars.includes(id)
+        ? desktopSidebars.filter((sidebar) => sidebar !== id)
+        : [...desktopSidebars, id];
+      try { localStorage.setItem("parlour-sidebars", JSON.stringify(desktopSidebars)); } catch {}
+    }
+    renderSidebars();
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
-  return body;
 }
+sidebarBackdrop.addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeDrawer();
+});
+compactLayout.addEventListener("change", () => {
+  openDrawer = null;
+  renderSidebars();
+});
+renderSidebars();
 
-function setAuthMode(mode) {
-  authMode = mode;
-  const signup = mode === "register";
-  document.querySelector("#auth-title").textContent = signup ? "There is always room for one more." : "Come in and make yourself at home.";
-  document.querySelector("#auth-submit").firstChild.textContent = signup ? "Create account " : "Sign in ";
-  document.querySelector("#auth-switch-label").textContent = signup ? "Already have an account?" : "New to the parlour?";
-  document.querySelector("#auth-switch").textContent = signup ? "Sign in" : "Create an account";
-  document.querySelector("#auth-first-admin").classList.toggle("hidden", !signup);
+document.querySelector("#auth-switch").addEventListener("click", (event) => {
+  const signup = authMode === "login";
+  authMode = signup ? "register" : "login";
+  document.querySelector("#auth-title").textContent = signup ? "Create an account" : "Sign in";
+  document.querySelector("#auth-submit").textContent = signup ? "Create account" : "Sign in";
+  event.currentTarget.textContent = signup ? "Sign in" : "Create an account";
+  authForm.elements.password.autocomplete = signup ? "new-password" : "current-password";
   document.querySelector("#auth-error").textContent = "";
-}
+});
 
-document.querySelector("#auth-switch").addEventListener("click", () => setAuthMode(authMode === "login" ? "register" : "login"));
-document.querySelector("#auth-form").addEventListener("submit", async (event) => {
+authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
   const submit = document.querySelector("#auth-submit");
+  const errorField = document.querySelector("#auth-error");
   submit.disabled = true;
-  document.querySelector("#auth-error").textContent = "";
+  errorField.textContent = "";
   try {
-    const result = await api(`/${authMode}`, {
+    const result = await api("/" + authMode, {
       method: "POST",
-      body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
+      body: JSON.stringify(Object.fromEntries(new FormData(authForm))),
     });
-    currentUser = result.user;
-    enterApp();
+    authForm.reset();
+    await enterApp(result.user);
   } catch (error) {
-    document.querySelector("#auth-error").textContent = error.message;
+    errorField.textContent = error.message;
   } finally {
     submit.disabled = false;
   }
 });
 
-function enterApp() {
-  document.querySelector("#auth-screen").classList.add("hidden");
-  document.querySelector("#app-frame").classList.remove("hidden");
-  document.querySelector(".demo-banner")?.remove();
-  const name = currentUser?.username ?? "You";
-  document.querySelector(".profile-copy strong").textContent = name;
-  document.querySelector(".avatar-you").textContent = name.slice(0, 1).toUpperCase();
-  document.querySelector("#message-stream").replaceChildren();
-  loadWorkspace();
-}
-
-async function loadWorkspace() {
+async function enterApp(user) {
+  currentUser = user;
+  document.querySelector("#profile-name").textContent = user.username;
+  document.querySelector("#profile-initial").textContent = user.username[0].toUpperCase();
+  document.querySelector("#admin-link").hidden = !user.is_admin;
+  authScreen.hidden = true;
+  appFrame.hidden = false;
   try {
     await loadPersonas();
     await loadConversations();
-    if (currentUser?.is_admin) {
-      document.querySelector('[data-page="admin"]').classList.remove("hidden");
-      document.querySelector("#auth-first-admin").textContent = "Your account is the first administrator for this local server.";
-    }
   } catch (error) {
     showToast(error.message);
   }
 }
 
+document.querySelector("#sign-out").addEventListener("click", async () => {
+  try {
+    await api("/logout", { method: "POST" });
+    window.location.reload();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
 async function loadPersonas() {
   const result = await api("/personas");
-  personas = result.personas ?? [];
-  if (personas.length && activePersonaIndex >= 0) setPersonaDetails(personas[activePersonaIndex % personas.length]);
+  personas = result.personas;
+  const selected = personaSelect.value;
+  personaSelect.replaceChildren(new Option("Choose voice", ""));
+  personaSelect.options[0].disabled = true;
+  for (const persona of personas) {
+    personaSelect.add(new Option(persona.name, persona.id));
+  }
+  personaSelect.value = personas.some((persona) => persona.id === selected) ? selected : "";
 }
 
-function setPersonaDetails(persona) {
+function renderPersona(persona, intensity = "medium") {
+  personaSelect.value = persona?.id ?? "";
+  intensitySelect.value = intensity;
+  const pending = Boolean(activeConversation?.personaPending);
+  personaSelect.disabled = pending;
+  intensitySelect.disabled = pending || !persona;
+  document.querySelector("#persona-name").textContent = persona?.name ?? "None selected";
+  const era = document.querySelector("#persona-era");
+  era.textContent = persona?.era_place ?? "";
+  era.hidden = !era.textContent;
+}
+
+async function savePersona(personaId, intensity) {
+  const chat = activeConversation;
+  if (!chat || chat.personaPending || !personaId) return;
+  const persona = personas.find((item) => item.id === personaId);
   if (!persona) return;
-  document.querySelector("#persona-name").textContent = persona.name;
-  document.querySelector("#persona-description").textContent = persona.description || "A voice shaped by its own time, place, and point of view.";
-  document.querySelector(".persona-origin strong").textContent = persona.name;
-  document.querySelector(".persona-origin small").textContent = persona.era_place || "A voice from another time";
-  document.querySelector("#selected-voice-label").textContent = persona.name;
-}
-
-async function choosePersona() {
-  if (!personas.length) {
-    document.querySelector("#persona-file").click();
-    return;
-  }
-  activePersonaIndex = (activePersonaIndex + 1) % personas.length;
-  const persona = personas[activePersonaIndex];
-  setPersonaDetails(persona);
-  if (activeConversation) renderMembers(activeConversation.members);
-  if (activeConversation) {
-    try {
-      await api(`/conversations/${activeConversation.id}/persona`, { method: "PUT", body: JSON.stringify({ persona_id: persona.id, intensity: document.querySelector("#intensity-select").value }) });
-      showToast(`${persona.name} will guide your future messages in this conversation.`);
-    } catch (error) { showToast(error.message); }
-  } else {
-    showToast(`${persona.name} selected. Choose a conversation to set this voice.`);
-  }
-}
-
-document.querySelector("#change-voice").addEventListener("click", choosePersona);
-document.querySelector("#open-personas").addEventListener("click", choosePersona);
-document.querySelector("#intensity-select").addEventListener("change", async (event) => {
-  if (!activeConversation || activePersonaIndex < 0 || !personas[activePersonaIndex]) return;
+  chat.personaPending = true;
+  personaSelect.disabled = true;
+  intensitySelect.disabled = true;
   try {
-    await api(`/conversations/${activeConversation.id}/persona`, { method: "PUT", body: JSON.stringify({ persona_id: personas[activePersonaIndex].id, intensity: event.target.value }) });
-    showToast(`Voice intensity set to ${event.target.value}.`);
-  } catch (error) { showToast(error.message); }
-});
-document.querySelector('[data-page="personas"]').addEventListener("click", () => document.querySelector("#persona-file").click());
-document.querySelector("#persona-file").addEventListener("change", async (event) => {
-  const file = event.target.files?.[0];
+    await api("/conversations/" + chat.id + "/persona", {
+      method: "PUT",
+      body: JSON.stringify({ persona_id: personaId, intensity }),
+    });
+    chat.persona = { ...persona, intensity };
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    chat.personaPending = false;
+    if (activeConversation === chat) renderPersona(chat.persona, chat.persona?.intensity);
+  }
+}
+
+for (const control of [personaSelect, intensitySelect]) {
+  control.addEventListener("change", () => savePersona(personaSelect.value, intensitySelect.value));
+}
+
+document.querySelector("#upload-persona").addEventListener("click", () => personaFile.click());
+personaFile.addEventListener("change", async () => {
+  const file = personaFile.files[0];
   if (!file) return;
   try {
     const content = await file.text();
     const name = content.match(/^#\s+(.+)$/m)?.[1]?.trim() || file.name.replace(/\.md$/i, "");
     const era = content.match(/^Era and place:\s*(.+)$/mi)?.[1]?.trim() || "";
     const description = content.match(/^##?\s*Characteristics\s*\n+([\s\S]*?)(?:\n\s*#|$)/mi)?.[1]?.trim() || "";
-    const visibility = window.confirm("Share this persona with other accounts on this server? Choose Cancel to keep it private.") ? "shared" : "private";
-    const created = await api("/personas", { method: "POST", body: JSON.stringify({ name, era_place: era, description, prompt_content: content, visibility }) });
+    const visibility = window.confirm("Share this persona? Select Cancel to keep it private.") ? "shared" : "private";
+    const created = await api("/personas", {
+      method: "POST",
+      body: JSON.stringify({ name, era_place: era, description, prompt_content: content, visibility }),
+    });
     await loadPersonas();
-    activePersonaIndex = personas.findIndex((persona) => persona.id === created.id);
-    const added = personas[activePersonaIndex];
-    setPersonaDetails(added);
-    if (activeConversation && added) {
-      await api(`/conversations/${activeConversation.id}/persona`, { method: "PUT", body: JSON.stringify({ persona_id: added.id, intensity: document.querySelector("#intensity-select").value }) });
-      renderMembers(activeConversation.members);
-    }
-    showToast(`${name} added to your persona library.`);
-  } catch (error) { showToast(error.message); }
-  event.target.value = "";
+    await savePersona(created.id, intensitySelect.value);
+    showToast("Persona uploaded.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    personaFile.value = "";
+  }
 });
 
-async function loadConversations() {
+function setEmptyMessage(text) {
+  const element = document.createElement("p");
+  element.className = "empty-state";
+  element.textContent = text;
+  messageStream.replaceChildren(element);
+  return element;
+}
+
+let conversations = [];
+
+async function loadConversations(openId) {
   const result = await api("/conversations");
-  conversations = result.conversations ?? [];
-  renderConversations();
-  if (conversations.length && !activeConversation) await openConversation(conversations[0]);
-  if (!conversations.length) showEmptyConversationState();
+  conversations = result.conversations;
+  const chat = conversations.find((item) => item.id === openId) ?? conversations[0];
+  if (chat) {
+    await openConversation(chat);
+  } else {
+    document.querySelector("#room-members").replaceChildren();
+    const empty = setEmptyMessage("No conversations");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "outline-button";
+    button.textContent = "New conversation";
+    button.addEventListener("click", createConversation);
+    empty.append(button);
+  }
 }
 
 function renderConversations() {
-  const list = document.querySelector("#conversation-list");
-  list.replaceChildren();
-  for (const conversation of conversations) {
+  conversationList.replaceChildren();
+  for (const chat of conversations) {
     const button = document.createElement("button");
-    button.className = `conversation-card${activeConversation?.id === conversation.id ? " selected" : ""}`;
-    const avatar = document.createElement("span");
-    avatar.className = "chat-avatar avatar-violet";
-    avatar.textContent = (conversation.title || "?").slice(0, 1).toUpperCase();
-    const copy = document.createElement("span");
-    copy.className = "conversation-copy";
-    const top = document.createElement("span"); top.className = "conversation-top";
-    const title = document.createElement("strong"); title.textContent = conversation.title || "Conversation";
-    const time = document.createElement("time"); time.textContent = "";
-    const bottom = document.createElement("span"); bottom.className = "conversation-bottom";
-    const tag = document.createElement("span"); tag.className = "persona-tag"; tag.textContent = `${conversation.members.length} members`;
-    const preview = document.createElement("span"); preview.className = "last-message"; preview.textContent = "Open conversation";
-    top.append(title, time); bottom.append(tag, preview); copy.append(top, bottom); button.append(avatar, copy);
-    button.addEventListener("click", () => openConversation(conversation));
-    list.append(button);
+    button.type = "button";
+    button.className = "conversation-card";
+    button.textContent = chat.title || "Conversation";
+    if (activeConversation?.id === chat.id) button.setAttribute("aria-current", "true");
+    button.addEventListener("click", () => {
+      closeDrawer();
+      openConversation(chat);
+    });
+    conversationList.append(button);
   }
 }
 
-function showEmptyConversationState() {
-  activeConversation = null;
-  renderMembers([currentUser.username]);
-  document.querySelector("#chat-title").textContent = "A fresh page";
-  document.querySelector("#chat-subtitle").textContent = "Start a conversation with someone on your network";
-  const stream = document.querySelector("#message-stream");
-  stream.replaceChildren();
-  const empty = document.createElement("div"); empty.className = "empty-state";
-  const title = document.createElement("h3"); title.textContent = "The parlour is quiet.";
-  const copy = document.createElement("p"); copy.textContent = "Start a one-to-one or group conversation with the + button.";
-  empty.append(title, copy); stream.append(empty);
-}
-
-async function openConversation(conversation) {
-  activeConversation = conversation;
+async function openConversation(chat) {
+  activeConversation = chat;
+  messageSnapshot = undefined;
   renderConversations();
-  document.querySelector("#chat-title").textContent = conversation.title || "Conversation";
-  document.querySelector("#chat-subtitle").textContent = `${conversation.members.length} participants across the centuries`;
-  document.querySelector(".member-count").textContent = `${conversation.members.length} members`;
-  renderMembers(conversation.members);
+  document.querySelector("#chat-title").textContent = chat.title || "Conversation";
+  document.querySelector("#composer-wrap").hidden = false;
+  const members = chat.members.map((username) => {
+    const member = document.createElement("li");
+    member.textContent = username === currentUser.username ? username + " · You" : username;
+    return member;
+  });
+  document.querySelector("#room-members").replaceChildren(...members);
+  messageStream.replaceChildren();
+  chat.personaPending = true;
+  renderPersona(chat.persona, chat.persona?.intensity);
   try {
-    const selection = await api(`/conversations/${conversation.id}/persona`);
-    const index = personas.findIndex((persona) => persona.id === selection.persona?.id);
-    activePersonaIndex = index;
-    document.querySelector("#intensity-select").value = selection.persona?.intensity || "medium";
-    if (index >= 0) setPersonaDetails(personas[index]);
-    else document.querySelector("#selected-voice-label").textContent = "Choose a persona";
-    renderMembers(conversation.members);
-  } catch (error) { showToast(error.message); }
+    const { persona } = await api("/conversations/" + chat.id + "/persona");
+    chat.persona = persona;
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    chat.personaPending = false;
+    if (activeConversation === chat) renderPersona(chat.persona, chat.persona?.intensity);
+  }
   await loadMessages();
 }
 
-function renderMembers(members) {
-  const container = document.querySelector("#room-members");
-  const heading = container.querySelector(".section-heading");
-  container.replaceChildren(heading);
-  members.forEach((username, index) => {
-    const own = username === currentUser.username;
-    const row = document.createElement("div"); row.className = "member-row";
-    const avatar = document.createElement("span"); avatar.className = `member-avatar ${own ? "avatar-you" : index % 2 ? "avatar-rose" : "avatar-sage"}`; avatar.textContent = username.slice(0, 1).toUpperCase();
-    const info = document.createElement("span");
-    const name = document.createElement("strong"); name.textContent = own ? `${username} · You` : username;
-    const detail = document.createElement("small"); detail.textContent = own && activePersonaIndex >= 0 ? personas[activePersonaIndex]?.name ?? "Choose a persona" : "Personal voice";
-    const status = document.createElement("span"); status.className = `member-status${own ? " online" : ""}`;
-    info.append(name, detail); row.append(avatar, info, status); container.append(row);
-  });
-}
-
 async function loadMessages() {
-  if (!activeConversation) return;
+  const chat = activeConversation;
+  if (!chat) return;
   try {
-    const result = await api(`/conversations/${activeConversation.id}/messages`);
-    renderMessages(result.messages ?? []);
-  } catch (error) { showToast(error.message); }
+    const result = await api("/conversations/" + chat.id + "/messages");
+    if (chat !== activeConversation) return;
+    const snapshot = result.messages.map((message) => message.id).join(",");
+    if (snapshot === messageSnapshot) return;
+    messageSnapshot = snapshot;
+    renderMessages(result.messages);
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 function renderMessages(messages) {
-  const stream = document.querySelector("#message-stream");
-  const atBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 80;
-  stream.replaceChildren();
+  const atBottom = messageStream.scrollHeight - messageStream.scrollTop - messageStream.clientHeight < 80;
   if (!messages.length) {
-    const empty = document.createElement("div"); empty.className = "empty-state";
-    const title = document.createElement("h3"); title.textContent = "The conversation begins with you.";
-    const copy = document.createElement("p"); copy.textContent = "Choose your voice, write naturally, and the model will do the rest.";
-    empty.append(title, copy); stream.append(empty); return;
+    setEmptyMessage("No messages");
+    return;
   }
-  for (const message of messages) {
-    const row = document.createElement("article");
+  const rows = messages.map((message) => {
     const own = message.sender_id === currentUser.id;
-    row.className = `message-row ${own ? "sent" : "received"}`;
-    const avatar = document.createElement("span"); avatar.className = `message-avatar ${own ? "avatar-you" : "avatar-rose"}`; avatar.textContent = message.username.slice(0, 1).toUpperCase();
-    const content = document.createElement("div"); content.className = "message-content";
-    const meta = document.createElement("div"); meta.className = "message-meta";
-    const name = document.createElement("strong"); name.textContent = own ? "You" : message.username;
-    const time = document.createElement("time"); time.textContent = new Date(message.created_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const voice = document.createElement("span"); voice.className = "voice-label"; voice.textContent = "✳ Rewritten voice";
-    if (own) meta.append(time, voice, name); else meta.append(name, voice, time);
-    const bubble = document.createElement("button"); bubble.className = `message-bubble${own ? " own" : ""}`; bubble.textContent = message.rewritten; bubble.title = "Click to see the original; double-click to recall your own message";
-    bubble.addEventListener("click", () => showToast(`Original message: “${message.original}”`));
-    if (own) bubble.addEventListener("dblclick", async () => {
-      if (!window.confirm("Recall this message for everyone?")) return;
-      try { await api(`/messages/${message.id}`, { method: "DELETE" }); await loadMessages(); }
-      catch (error) { showToast(error.message); }
-    });
-    content.append(meta, bubble);
-    if (own) row.append(content, avatar); else row.append(avatar, content);
-    stream.append(row);
-  }
-  if (atBottom) stream.scrollTop = stream.scrollHeight;
+    const row = document.createElement("article");
+    row.className = own ? "message-row sent" : "message-row";
+    const metadata = document.createElement("div");
+    metadata.className = "message-meta";
+    const name = document.createElement("strong");
+    name.textContent = own ? "You" : message.username;
+    const time = document.createElement("time");
+    time.textContent = new Date(message.created_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    metadata.append(name, time);
+    if (own) {
+      const recall = document.createElement("button");
+      recall.type = "button";
+      recall.className = "text-button";
+      recall.textContent = "Recall";
+      recall.addEventListener("click", async () => {
+        if (!window.confirm("Recall this message for everyone?")) return;
+        try {
+          await api("/messages/" + message.id, { method: "DELETE" });
+          await loadMessages();
+        } catch (error) {
+          showToast(error.message);
+        }
+      });
+      metadata.append(recall);
+    }
+    const bubble = document.createElement("button");
+    bubble.type = "button";
+    bubble.className = "message-bubble";
+    bubble.textContent = message.rewritten;
+    bubble.title = "Show original";
+    bubble.addEventListener("click", () => showToast(message.original));
+    row.append(metadata, bubble);
+    return row;
+  });
+  messageStream.replaceChildren(...rows);
+  if (atBottom) messageStream.scrollTop = messageStream.scrollHeight;
 }
 
-document.querySelector(".new-chat").addEventListener("click", async () => {
-  const usernames = window.prompt("Enter the username or usernames to invite, separated by commas:");
+async function createConversation() {
+  const usernames = window.prompt("Usernames, separated by commas");
   if (!usernames) return;
-  const title = window.prompt("Room name (leave blank for a one-to-one chat):") ?? "";
+  const title = window.prompt("Conversation name (optional)");
+  if (title === null) return;
   try {
-    const created = await api("/conversations", { method: "POST", body: JSON.stringify({ title, usernames: usernames.split(",").map((value) => value.trim()).filter(Boolean) }) });
-    await loadConversations();
-    const conversation = conversations.find((item) => item.id === created.id);
-    if (conversation) await openConversation(conversation);
-  } catch (error) { showToast(error.message); }
-});
+    const created = await api("/conversations", {
+      method: "POST",
+      body: JSON.stringify({ title, usernames: usernames.split(",").map((name) => name.trim()).filter(Boolean) }),
+    });
+    closeDrawer();
+    await loadConversations(created.id);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+document.querySelector("#new-chat").addEventListener("click", createConversation);
 
-document.querySelector("#composer").addEventListener("submit", async (event) => {
+composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = document.querySelector("#message-input");
-  const original = input.value.trim();
-  if (!original) return;
-  if (!activeConversation) { showToast("Open or create a conversation first."); return; }
-  const sendButton = document.querySelector(".send-button"); sendButton.disabled = true;
+  const draft = input.value;
+  if (!activeConversation || !draft.trim()) return;
+  if (activeConversation.personaPending) {
+    showToast("Wait for the voice selection to finish.");
+    return;
+  }
+  const submit = composer.querySelector("[type=submit]");
+  submit.disabled = true;
   try {
-    await api(`/conversations/${activeConversation.id}/messages`, { method: "POST", body: JSON.stringify({ original }) });
-    input.value = "";
+    await api("/conversations/" + activeConversation.id + "/messages", {
+      method: "POST",
+      body: JSON.stringify({ original: draft }),
+    });
+    if (input.value === draft) input.value = "";
     await loadMessages();
   } catch (error) {
-    input.value = original;
     showToast(error.message.replace(/\nOriginal message:[\s\S]*$/, ""));
-  } finally { sendButton.disabled = false; input.focus(); }
-});
-
-document.querySelector(".banner-close").addEventListener("click", () => document.querySelector(".demo-banner")?.remove());
-function addAdminRow(container, titleText, detailText, actions = []) {
-  const row = document.createElement("div"); row.className = "admin-row";
-  const copy = document.createElement("span"); copy.className = "admin-row-copy";
-  const title = document.createElement("strong"); title.textContent = titleText;
-  const detail = document.createElement("small"); detail.textContent = detailText;
-  copy.append(title, detail); row.append(copy);
-  for (const action of actions) {
-    const button = document.createElement("button"); button.textContent = action.label;
-    if (action.danger) button.classList.add("danger");
-    button.addEventListener("click", action.run); row.append(button);
+  } finally {
+    submit.disabled = false;
   }
-  container.append(row);
-}
-
-async function loadAdmin() {
-  const [providers, usage, users, shared] = await Promise.all([
-    api("/admin/providers"), api("/admin/usage"), api("/admin/users"), api("/admin/personas"),
-  ]);
-  const providerList = document.querySelector("#provider-list"); providerList.replaceChildren();
-  document.querySelector("#provider-count").textContent = `${providers.providers.length} connected`;
-  if (!providers.providers.length) providerList.innerHTML = '<div class="empty-list">No provider keys added yet.</div>';
-  providers.providers.forEach((provider) => addAdminRow(providerList, `${provider.name} · ${provider.model}`, `${provider.base_url}${provider.is_default ? " · Default" : ""}`, provider.is_default ? [] : [{ label: "Make default", run: async () => { await api(`/admin/providers/${provider.id}/default`, { method: "POST" }); await loadAdmin(); } }]));
-
-  const totals = usage.totals;
-  document.querySelector("#usage-summary").innerHTML = `<div class="usage-stat"><strong>${totals.calls}</strong><small>API calls</small></div><div class="usage-stat"><strong>${(totals.input_tokens + totals.output_tokens).toLocaleString()}</strong><small>Tokens</small></div><div class="usage-stat"><strong>${Number(totals.estimated_cost).toFixed(4)}</strong><small>Estimated cost</small></div><div class="usage-stat"><strong>${totals.failures}</strong><small>Failed calls</small></div>`;
-  const breakdowns = document.querySelector("#usage-breakdowns"); breakdowns.replaceChildren();
-  const byProviderHeading = document.createElement("div"); byProviderHeading.className = "usage-breakdown-title"; byProviderHeading.textContent = "By provider"; breakdowns.append(byProviderHeading);
-  usage.by_provider.forEach((item) => addAdminRow(breakdowns, item.name, `${item.calls} calls · ${(item.input_tokens + item.output_tokens).toLocaleString()} tokens · ${Number(item.estimated_cost).toFixed(4)}`));
-  const byUserHeading = document.createElement("div"); byUserHeading.className = "usage-breakdown-title"; byUserHeading.textContent = "By user"; breakdowns.append(byUserHeading);
-  usage.by_user.forEach((item) => addAdminRow(breakdowns, item.username, `${item.calls} calls · ${(item.input_tokens + item.output_tokens).toLocaleString()} tokens · ${Number(item.estimated_cost).toFixed(4)}`));
-  const errorsHeading = document.createElement("div"); errorsHeading.className = "usage-breakdown-title"; errorsHeading.textContent = "Recent errors"; breakdowns.append(errorsHeading);
-  if (!usage.recent_errors.length) addAdminRow(breakdowns, "No provider errors", "Recent failures will appear here.");
-  usage.recent_errors.forEach((item) => addAdminRow(breakdowns, `${item.provider} · ${item.username}`, item.error));
-
-  const userList = document.querySelector("#admin-users"); userList.replaceChildren();
-  users.users.forEach((user) => addAdminRow(userList, `${user.username}${user.is_admin ? " · Admin" : ""}`, user.disabled ? "Disabled" : "Active", [{ label: user.disabled ? "Enable" : "Disable", danger: !user.disabled, run: async () => { await api(`/admin/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ disabled: !user.disabled }) }); await loadAdmin(); } }]));
-
-  const personaList = document.querySelector("#admin-personas"); personaList.replaceChildren();
-  if (!shared.personas.length) personaList.innerHTML = '<div class="empty-list">No shared personas yet.</div>';
-  shared.personas.forEach((persona) => addAdminRow(personaList, persona.name, `${persona.era_place || "No era set"} · by ${persona.owner}`, [{ label: "Remove", danger: true, run: async () => { if (window.confirm(`Remove ${persona.name} from the shared library?`)) { await api(`/admin/personas/${persona.id}`, { method: "DELETE" }); await loadAdmin(); } } }]));
-}
-
-document.querySelector('[data-page="admin"]').addEventListener("click", async () => {
-  if (!currentUser?.is_admin) return;
-  document.querySelector("#admin-modal").classList.remove("hidden");
-  try { await loadAdmin(); } catch (error) { showToast(error.message); }
-});
-document.querySelector("#admin-close").addEventListener("click", () => document.querySelector("#admin-modal").classList.add("hidden"));
-document.querySelector("#refresh-admin").addEventListener("click", () => loadAdmin().catch((error) => showToast(error.message)));
-document.querySelector("#provider-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const payload = Object.fromEntries(form.entries());
-  payload.input_cost_million = Number(payload.input_cost_million || 0);
-  payload.output_cost_million = Number(payload.output_cost_million || 0);
-  try {
-    await api("/admin/providers", { method: "POST", body: JSON.stringify(payload) });
-    event.currentTarget.reset();
-    await loadAdmin();
-    showToast("Provider connection saved. Its key is stored by the server.");
-  } catch (error) { showToast(error.message); }
 });
 
-document.querySelector("#admin-modal").addEventListener("click", (event) => {
-  if (event.target.id === "admin-modal") event.currentTarget.classList.add("hidden");
+window.setInterval(() => { if (activeConversation) loadMessages(); }, 1800);
+
+api("/session").then(({ user }) => {
+  if (user) return enterApp(user);
+}).catch((error) => {
+  document.querySelector("#auth-error").textContent = error.message;
 });
-
-document.querySelector(".profile-button").addEventListener("click", async () => {
-  if (!window.confirm("Sign out of Parlour on this device?")) return;
-  try { await api("/logout", { method: "POST" }); window.location.reload(); }
-  catch (error) { showToast(error.message); }
-});
-
-setInterval(() => { if (currentUser && activeConversation) loadMessages(); }, 1800);
-
-api("/session").then((result) => {
-  if (result.user) { currentUser = result.user; enterApp(); }
-}).catch(() => {});

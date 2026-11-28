@@ -1,15 +1,18 @@
+use std::net::SocketAddr;
+
 use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
 };
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
-        header::{COOKIE, SET_COOKIE},
+        header::{COOKIE, HOST, SET_COOKIE},
+        uri::Authority,
     },
-    response::IntoResponse,
+    response::{Html, IntoResponse, Redirect, Response},
     routing::{delete, get, patch, post},
 };
 use serde::{Deserialize, Serialize};
@@ -23,6 +26,7 @@ use crate::{AppState, decrypt_secret, encrypt_secret};
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/setup", post(setup_admin))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -42,6 +46,7 @@ pub fn routes(state: AppState) -> Router {
             get(current_persona).put(select_persona),
         )
         .route("/messages/{id}", delete(recall_message))
+        .route("/admin/login", post(admin_login))
         .route("/admin/providers", get(list_providers).post(add_provider))
         .route("/admin/providers/{id}/default", post(set_default_provider))
         .route("/admin/usage", get(admin_usage))
@@ -50,6 +55,104 @@ pub fn routes(state: AppState) -> Router {
         .route("/admin/personas", get(admin_personas))
         .route("/admin/personas/{id}", delete(delete_shared_persona))
         .with_state(state)
+}
+
+pub fn pages(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(chat_page))
+        .route("/index.html", get(|| async { Redirect::to("/") }))
+        .route("/setup", get(setup_page))
+        .route("/admin", get(admin_page))
+        .route("/admin/", get(|| async { Redirect::to("/admin") }))
+        .route("/admin/sign-in", get(admin_sign_in_page))
+        .layer(axum::middleware::map_response(
+            |mut response: Response| async move {
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-store"),
+                );
+                response
+            },
+        ))
+        .with_state(state)
+}
+
+async fn admin_is_configured(state: &AppState) -> Result<bool, ApiError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE is_admin=1)")
+        .fetch_one(&state.db)
+        .await
+        .map_err(ApiError::internal)
+}
+
+async fn chat_page(State(state): State<AppState>) -> Result<Response, ApiError> {
+    if !admin_is_configured(&state).await? {
+        return Ok(Redirect::to("/setup").into_response());
+    }
+    Ok(Html(include_str!("../views/chat.html")).into_response())
+}
+
+const ADMIN_AUTH_HTML: &str = include_str!("../views/admin-auth.html");
+const ADMIN_CONSOLE_HTML: &str = include_str!("../views/admin.html");
+
+fn is_local_setup(peer: SocketAddr, headers: &HeaderMap) -> bool {
+    peer.ip().is_loopback()
+        && headers
+            .get(HOST)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|host| host.parse::<Authority>().ok())
+            .is_some_and(|host| {
+                host.host().eq_ignore_ascii_case("localhost") || host.host() == "127.0.0.1"
+            })
+}
+
+async fn setup_page(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if admin_is_configured(&state).await? {
+        return Ok(Redirect::to("/admin").into_response());
+    }
+    if !is_local_setup(peer, &headers) {
+        return Ok((
+            StatusCode::FORBIDDEN,
+            Html(include_str!("../views/setup-local.html")),
+        )
+            .into_response());
+    }
+    Ok(Html(include_str!("../views/setup.html")).into_response())
+}
+
+async fn admin_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if !admin_is_configured(&state).await? {
+        return Ok(Redirect::to("/setup").into_response());
+    }
+    match admin_user(&state, &headers).await {
+        Ok(_) => Ok(Html(ADMIN_CONSOLE_HTML).into_response()),
+        Err(ApiError(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _)) => {
+            Ok(Redirect::to("/admin/sign-in").into_response())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn admin_sign_in_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if !admin_is_configured(&state).await? {
+        return Ok(Redirect::to("/setup").into_response());
+    }
+    match admin_user(&state, &headers).await {
+        Ok(_) => Ok(Redirect::to("/admin").into_response()),
+        Err(ApiError(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _)) => {
+            Ok(Html(ADMIN_AUTH_HTML).into_response())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 async fn health() -> Json<Value> {
@@ -98,7 +201,6 @@ struct UserRow {
     id: String,
     username: String,
     is_admin: i64,
-    disabled: i64,
 }
 
 #[derive(Serialize)]
@@ -131,7 +233,7 @@ async fn signed_in_user(state: &AppState, headers: &HeaderMap) -> Result<UserRow
         .ok_or_else(ApiError::unauthorized)?;
     let digest = hex::encode(Sha256::digest(token.as_bytes()));
     sqlx::query_as::<_, UserRow>(
-        "SELECT u.id,u.username,u.is_admin,u.disabled FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0",
+        "SELECT u.id,u.username,u.is_admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0",
     )
     .bind(digest)
     .bind(now())
@@ -163,14 +265,17 @@ fn session_cookie(token: &str) -> Result<HeaderValue, ApiError> {
     .map_err(ApiError::internal)
 }
 
-async fn store_session(state: &AppState, user_id: &str) -> Result<HeaderValue, ApiError> {
+async fn store_session(
+    executor: impl sqlx::SqliteExecutor<'_>,
+    user_id: &str,
+) -> Result<HeaderValue, ApiError> {
     let token = Uuid::new_v4().simple().to_string();
     let digest = hex::encode(Sha256::digest(token.as_bytes()));
     sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)")
         .bind(digest)
         .bind(user_id)
         .bind(now() + 30 * 24 * 60 * 60)
-        .execute(&state.db)
+        .execute(executor)
         .await
         .map_err(ApiError::internal)?;
     session_cookie(&token)
@@ -185,7 +290,30 @@ struct Credentials {
 async fn register(
     State(state): State<AppState>,
     Json(input): Json<Credentials>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
+    create_account(&state, input, false).await
+}
+
+async fn setup_admin(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(input): Json<Credentials>,
+) -> Result<Response, ApiError> {
+    if !is_local_setup(peer, &headers) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Set up the administrator from localhost on the server.".into(),
+        ));
+    }
+    create_account(&state, input, true).await
+}
+
+async fn create_account(
+    state: &AppState,
+    input: Credentials,
+    is_admin: bool,
+) -> Result<Response, ApiError> {
     let username = input.username.trim();
     if username.len() < 3
         || username.len() > 32
@@ -203,26 +331,30 @@ async fn register(
     if input.password.len() > 128 {
         return Err(ApiError::bad("Password must be 128 characters or fewer"));
     }
-    let account_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&state.db)
-        .await
-        .map_err(ApiError::internal)?;
-    let salt = SaltString::generate(&mut OsRng);
-    let password_hash = Argon2::default()
-        .hash_password(input.password.as_bytes(), &salt)
-        .map_err(ApiError::internal)?
-        .to_string();
+    let password_hash = tokio::task::spawn_blocking(move || {
+        let salt = SaltString::generate(&mut OsRng);
+        Argon2::default()
+            .hash_password(input.password.as_bytes(), &salt)
+            .map(|hash| hash.to_string())
+            .map_err(ApiError::internal)
+    })
+    .await
+    .map_err(ApiError::internal)??;
     let id = Uuid::new_v4().to_string();
-    let is_admin = if account_count == 0 { 1_i64 } else { 0_i64 };
-    sqlx::query(
-        "INSERT INTO users(id,username,password_hash,is_admin,created_at) VALUES(?,?,?,?,?)",
+    let mut transaction = state.db.begin().await.map_err(ApiError::internal)?;
+    // SQLite evaluates the setup condition within the same write as account creation.
+    let result = sqlx::query(
+        "INSERT INTO users(id,username,password_hash,is_admin,created_at)
+         SELECT ?,?,?,?,?
+         WHERE EXISTS(SELECT 1 FROM users WHERE is_admin=1) = ?",
     )
     .bind(&id)
     .bind(username)
     .bind(password_hash)
     .bind(is_admin)
     .bind(now())
-    .execute(&state.db)
+    .bind(!is_admin)
+    .execute(&mut *transaction)
     .await
     .map_err(|error| {
         if error
@@ -234,53 +366,88 @@ async fn register(
             ApiError::internal(error)
         }
     })?;
-    let cookie = store_session(&state, &id).await?;
+    if result.rows_affected() == 0 {
+        let message = if is_admin {
+            "The administrator has already been set up."
+        } else {
+            "Set up the administrator before creating a chat account."
+        };
+        return Err(ApiError(StatusCode::CONFLICT, message.into()));
+    }
+    let cookie = store_session(&mut *transaction, &id).await?;
+    transaction.commit().await.map_err(ApiError::internal)?;
     let user = PublicUser {
         id,
         username: username.to_owned(),
-        is_admin: is_admin != 0,
+        is_admin,
     };
-    let mut headers = HeaderMap::new();
-    headers.insert(SET_COOKIE, cookie);
-    Ok((headers, Json(json!({"user": user}))))
+    Ok(signed_in_response(user, cookie))
 }
 
 async fn login(
     State(state): State<AppState>,
     Json(input): Json<Credentials>,
-) -> Result<impl IntoResponse, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, i64, i64)>(
-        "SELECT id,password_hash,is_admin,disabled FROM users WHERE username=? COLLATE NOCASE",
-    )
-    .bind(input.username.trim())
-    .fetch_optional(&state.db)
-    .await
-    .map_err(ApiError::internal)?
-    .ok_or_else(ApiError::unauthorized)?;
-    if row.3 != 0 {
-        return Err(ApiError::unauthorized());
-    }
-    let parsed = PasswordHash::new(&row.1).map_err(ApiError::internal)?;
-    if Argon2::default()
-        .verify_password(input.password.as_bytes(), &parsed)
-        .is_err()
-    {
-        return Err(ApiError::unauthorized());
-    }
-    let cookie = store_session(&state, &row.0).await?;
-    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id=?")
-        .bind(&row.0)
-        .fetch_one(&state.db)
-        .await
-        .map_err(ApiError::internal)?;
-    let user = PublicUser {
-        id: row.0,
-        username,
-        is_admin: row.2 != 0,
+) -> Result<Response, ApiError> {
+    authenticate(&state, input, false).await
+}
+
+async fn admin_login(
+    State(state): State<AppState>,
+    Json(input): Json<Credentials>,
+) -> Result<Response, ApiError> {
+    authenticate(&state, input, true).await
+}
+
+async fn authenticate(
+    state: &AppState,
+    input: Credentials,
+    admin_only: bool,
+) -> Result<Response, ApiError> {
+    let invalid = || {
+        let message = if admin_only {
+            "Enter a valid administrator username and password."
+        } else {
+            "Incorrect username or password."
+        };
+        ApiError(StatusCode::UNAUTHORIZED, message.into())
     };
-    let mut headers = HeaderMap::new();
-    headers.insert(SET_COOKIE, cookie);
-    Ok((headers, Json(json!({"user": user}))))
+    let (id, username, password_hash, is_admin) =
+        sqlx::query_as::<_, (String, String, String, bool)>(
+            "SELECT id,username,password_hash,is_admin
+         FROM users WHERE username=? COLLATE NOCASE AND disabled=0 AND (?=0 OR is_admin=1)",
+        )
+        .bind(input.username.trim())
+        .bind(admin_only)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(invalid)?;
+    let verified = tokio::task::spawn_blocking(move || {
+        let parsed = PasswordHash::new(&password_hash).map_err(ApiError::internal)?;
+        Ok::<_, ApiError>(
+            Argon2::default()
+                .verify_password(input.password.as_bytes(), &parsed)
+                .is_ok(),
+        )
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    if !verified {
+        return Err(invalid());
+    }
+    let cookie = store_session(&state.db, &id).await?;
+    Ok(signed_in_response(
+        PublicUser {
+            id,
+            username,
+            is_admin,
+        },
+        cookie,
+    ))
+}
+
+fn signed_in_response(user: PublicUser, cookie: HeaderValue) -> Response {
+    ([(SET_COOKIE, cookie)], Json(json!({"user": user}))).into_response()
 }
 
 async fn session(State(state): State<AppState>, headers: HeaderMap) -> Json<Value> {
@@ -894,11 +1061,11 @@ async fn admin_usage(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     admin_user(&state, &headers).await?;
-    let totals = sqlx::query_as::<_, (i64,i64,i64,f64,i64,i64)>("SELECT COUNT(*),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0),COALESCE(SUM(estimated_cost),0),COALESCE(SUM(CASE WHEN succeeded=0 THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN succeeded=1 THEN 1 ELSE 0 END),0) FROM usage_events")
+    let totals = sqlx::query_as::<_, (i64,i64,i64,f64,i64,i64)>("SELECT COUNT(*),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0),COALESCE(SUM(estimated_cost),0.0),COALESCE(SUM(CASE WHEN succeeded=0 THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN succeeded=1 THEN 1 ELSE 0 END),0) FROM usage_events")
         .fetch_one(&state.db).await.map_err(ApiError::internal)?;
-    let by_provider = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT COALESCE(p.id,''),COALESCE(p.name,'Removed provider'),COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0) FROM usage_events e LEFT JOIN providers p ON p.id=e.provider_id GROUP BY e.provider_id ORDER BY COUNT(*) DESC")
+    let by_provider = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT COALESCE(p.id,''),COALESCE(p.name,'Removed provider'),COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0.0) FROM usage_events e LEFT JOIN providers p ON p.id=e.provider_id GROUP BY e.provider_id ORDER BY COUNT(*) DESC")
         .fetch_all(&state.db).await.map_err(ApiError::internal)?;
-    let by_user = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT u.id,u.username,COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0) FROM usage_events e JOIN users u ON u.id=e.user_id GROUP BY e.user_id ORDER BY COUNT(*) DESC")
+    let by_user = sqlx::query_as::<_, (String,String,i64,i64,i64,f64)>("SELECT u.id,u.username,COUNT(*),COALESCE(SUM(e.input_tokens),0),COALESCE(SUM(e.output_tokens),0),COALESCE(SUM(e.estimated_cost),0.0) FROM usage_events e JOIN users u ON u.id=e.user_id GROUP BY e.user_id ORDER BY COUNT(*) DESC")
         .fetch_all(&state.db).await.map_err(ApiError::internal)?;
     let recent_errors = sqlx::query_as::<_, (String, String, String, i64)>("SELECT u.username,COALESCE(p.name,'Provider removed'),e.error,e.created_at FROM usage_events e JOIN users u ON u.id=e.user_id LEFT JOIN providers p ON p.id=e.provider_id WHERE e.succeeded=0 ORDER BY e.created_at DESC LIMIT 20")
         .fetch_all(&state.db).await.map_err(ApiError::internal)?;

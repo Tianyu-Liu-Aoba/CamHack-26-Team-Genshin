@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Parlour Admin</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/common.js" defer></script>
+    <script src="/admin.js" defer></script>
+  </head>
+  <body>
+    <main class="admin-page">
+      <header class="admin-heading">
+        <h1>Parlour Admin</h1>
+        <div class="admin-actions">
+          <a href="/">Chats</a>
+          <button type="button" class="outline-button" id="admin-sign-out">Sign out</button>
+        </div>
+      </header>
+      <div class="admin-grid">
+        <section class="admin-section">
+          <h2>AI providers</h2>
+          <form id="provider-form" class="provider-form" method="post">
+            <label>Name<input name="name" required /></label>
+            <label>API base URL<input name="base_url" type="url" placeholder="https://api.deepseek.com/v1" required /></label>
+            <label>Model<input name="model" required /></label>
+            <label>API key<input name="api_key" type="password" autocomplete="off" required /></label>
+            <div class="cost-fields">
+              <label>Input cost per 1M tokens<input name="input_cost_million" type="number" min="0" step="0.0001" value="0" /></label>
+              <label>Output cost per 1M tokens<input name="output_cost_million" type="number" min="0" step="0.0001" value="0" /></label>
+            </div>
+            <button class="send-button" type="submit">Save connection</button>
+          </form>
+          <div id="provider-list" class="admin-list"></div>
+        </section>
+        <section class="admin-section">
+          <header class="admin-section-title">
+            <h2>AI usage</h2>
+            <button class="outline-button" type="button" id="refresh-admin">Refresh</button>
+          </header>
+          <dl id="usage-summary" class="usage-summary"></dl>
+          <div id="usage-breakdowns"></div>
+        </section>
+        <section class="admin-section">
+          <h2>Accounts</h2>
+          <div id="admin-users" class="admin-list"></div>
+        </section>
+        <section class="admin-section">
+          <h2>Shared personas</h2>
+          <div id="admin-personas" class="admin-list"></div>
+        </section>
+      </div>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

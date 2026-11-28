@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Parlour Admin</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/common.js" defer></script>
+    <script src="/admin-auth.js" defer></script>
+  </head>
+  <body>
+    <main class="admin-auth">
+      <div class="auth-card">
+        <a class="brand auth-brand" href="/"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
+        <h1>Admin sign-in</h1>
+        <form id="admin-auth-form" method="post">
+          <label>Username<input name="username" autocomplete="username" required /></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
+          <button class="auth-submit" type="submit">Sign in</button>
+        </form>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <a href="/" id="back-to-chats">Back to chats</a>
+      </div>
+    </main>
+  </body>
+</html>

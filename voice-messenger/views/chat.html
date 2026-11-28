@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4efe7" />
+    <title>Parlour</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/common.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="auth-screen" id="auth-screen">
+      <div class="auth-card">
+        <a class="brand auth-brand" href="/"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
+        <h1 id="auth-title">Sign in</h1>
+        <form id="auth-form" method="post">
+          <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="32" required /></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" minlength="10" required /></label>
+          <button class="auth-submit" type="submit" id="auth-submit">Sign in</button>
+        </form>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <div class="auth-links">
+          <button id="auth-switch" type="button">Create an account</button>
+          <a href="/admin">Admin console</a>
+        </div>
+      </div>
+      <div class="auth-art" aria-hidden="true"><div class="auth-sun"></div><span class="auth-orbit orbit-a"></span><span class="auth-orbit orbit-b"></span><span class="auth-letter">P</span></div>
+    </main>
+
+    <div class="app-frame" id="app-frame" hidden>
+      <aside class="rail sidebar" id="navigation-sidebar" aria-label="Navigation">
+        <a class="brand" href="/" aria-label="Parlour home"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
+        <nav class="primary-nav" aria-label="Main navigation">
+          <button class="nav-item" type="button" id="upload-persona">Upload persona</button>
+          <a class="nav-item" href="/admin" id="admin-link" hidden>Admin console</a>
+        </nav>
+        <button class="profile-button" type="button" id="sign-out">
+          <span class="avatar avatar-you" id="profile-initial" aria-hidden="true"></span>
+          <span class="profile-copy"><strong id="profile-name"></strong><small>Sign out</small></span>
+        </button>
+      </aside>
+
+      <aside class="inbox sidebar" id="conversations-sidebar" aria-labelledby="inbox-heading">
+        <div class="inbox-heading">
+          <h2 id="inbox-heading">Conversations</h2>
+          <button class="icon-button" id="new-chat" type="button" aria-label="New conversation" title="New conversation">+</button>
+        </div>
+        <div class="conversation-list" id="conversation-list"></div>
+      </aside>
+
+      <main class="chat-view">
+        <header class="chat-header">
+          <h1 id="chat-title">Chats</h1>
+          <div class="sidebar-controls" aria-label="Sidebars">
+            <button type="button" class="sidebar-toggle" aria-controls="navigation-sidebar" aria-expanded="false">Menu</button>
+            <button type="button" class="sidebar-toggle" aria-controls="conversations-sidebar" aria-expanded="false">Chats</button>
+            <button type="button" class="sidebar-toggle" aria-controls="details-sidebar" aria-expanded="false">Details</button>
+          </div>
+        </header>
+        <button class="sidebar-backdrop" type="button" id="sidebar-backdrop" aria-label="Close sidebar" tabindex="-1" hidden></button>
+        <section class="message-stream" id="message-stream" aria-label="Messages"></section>
+
+        <div class="composer-wrap" id="composer-wrap" hidden>
+          <div class="composer-context">
+            <label class="voice-picker">Voice
+              <select id="persona-select"><option value="">Choose voice</option></select>
+            </label>
+            <label class="intensity-inline">Intensity
+              <select id="intensity-select">
+                <option value="light">Light</option>
+                <option value="medium" selected>Medium</option>
+                <option value="heavy">Heavy</option>
+              </select>
+            </label>
+          </div>
+          <form class="composer" id="composer">
+            <textarea id="message-input" rows="2" placeholder="Write a message…" aria-label="Message"></textarea>
+            <div class="composer-footer"><button class="send-button" type="submit">Send</button></div>
+          </form>
+        </div>
+      </main>
+
+      <aside class="details-panel sidebar" id="details-sidebar" aria-labelledby="details-title">
+        <h2 id="details-title">Details</h2>
+        <div class="persona-details">
+          <h3>Your voice</h3>
+          <p id="persona-name">None selected</p>
+          <p id="persona-era" hidden></p>
+        </div>
+        <h3>Members</h3>
+        <ul id="room-members" class="room-members"></ul>
+      </aside>
+    </div>
+    <input type="file" id="persona-file" accept=".md,text/markdown,text/plain" hidden />
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

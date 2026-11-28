@@ -121,8 +121,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(3000);
 
     let app = Router::new()
+        .merge(api::pages(state.clone()))
         .nest("/api", api::routes(state))
-        .fallback_service(ServeDir::new("public").append_index_html_on_directories(true))
+        .fallback_service(ServeDir::new("public").append_index_html_on_directories(false))
         .layer(TraceLayer::new_for_http());
 
     let address = SocketAddr::from(([0, 0, 0, 0], port));
@@ -130,6 +131,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Listening on http://{address}");
     tracing::info!("Other devices on your local network can use this machine's LAN address.");
 
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
