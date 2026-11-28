@@ -5,12 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f4efe7" />
     <title>Parlour</title>
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/styles.css?v=page-motion" />
+    <link rel="stylesheet" href="/workspace.css?v=page-motion" />
+    <link rel="stylesheet" href="/color-profiles.css" />
     <script src="/common.js" defer></script>
+    <script src="/color-profiles.js" defer></script>
     <script src="/preferences.js" defer></script>
     <script src="/persona-import.js" defer></script>
-    <script src="/app.js" defer></script>
+    <script src="/app.js?v=page-motion" defer></script>
   </head>
   <body>
     <main class="auth-screen" id="auth-screen">
@@ -32,32 +34,27 @@
     </main>
 
     <div class="app-frame" id="app-frame" hidden>
-      <aside class="icon-rail" id="navigation-sidebar" aria-label="Navigation">
+      <aside class="icon-rail" aria-label="Navigation">
         <a class="brand rail-brand" href="/" data-route="/" aria-label="Parlour home">
           <span class="brand-mark" aria-hidden="true">P</span>
-          <span class="brand-name rail-caption" aria-hidden="true">parlour<span class="brand-period">.</span></span>
         </a>
         <div class="rail-actions">
-          <button type="button" class="sidebar-toggle" id="menu-toggle" aria-controls="navigation-sidebar" aria-expanded="false" aria-label="Menu" title="Menu"><span class="symbol" aria-hidden="true">menu</span><span class="rail-caption" aria-hidden="true">Menu</span></button>
-          <button type="button" class="sidebar-toggle" aria-controls="conversations-sidebar" aria-expanded="false" aria-label="Chats" title="Chats"><span class="symbol" aria-hidden="true">chat_bubble</span><span class="rail-caption" aria-hidden="true">Chats</span></button>
+          <button type="button" class="sidebar-toggle" aria-controls="conversations-sidebar" aria-expanded="false" aria-label="Chats" title="Chats"><span class="symbol" aria-hidden="true">chat_bubble</span></button>
         </div>
         <div class="rail-actions rail-bottom">
-          <a href="/marketplace" class="rail-link" data-route="/marketplace" aria-label="Persona marketplace" title="Persona marketplace"><span class="symbol" aria-hidden="true">storefront</span><span class="rail-caption" aria-hidden="true">Marketplace</span></a>
-          <a href="/settings" class="rail-link" data-route="/settings" aria-label="Settings" title="Settings"><span class="symbol" aria-hidden="true">settings</span><span class="rail-caption" aria-hidden="true">Settings</span></a>
-          <a class="rail-link rail-expanded-only" href="/admin" id="admin-link" hidden>Admin console</a>
-          <button class="profile-button rail-expanded-only" type="button" id="sign-out">
-            <span class="avatar avatar-you" id="profile-initial" aria-hidden="true"></span>
-            <span class="profile-copy"><strong id="profile-name"></strong><small>Sign out</small></span>
-          </button>
+          <a href="/marketplace" class="rail-link" data-route="/marketplace" aria-label="Persona marketplace" title="Persona marketplace"><span class="symbol" aria-hidden="true">storefront</span></a>
+          <a href="/settings" class="rail-link" data-route="/settings" aria-label="Settings" title="Settings"><span class="symbol" aria-hidden="true">settings</span></a>
         </div>
       </aside>
 
       <aside class="inbox sidebar" id="conversations-sidebar" aria-labelledby="inbox-heading">
-        <div class="inbox-heading">
-          <h2 id="inbox-heading">Conversations</h2>
-          <button class="icon-button" id="new-chat" type="button" aria-label="New conversation" title="New conversation"><span class="symbol" aria-hidden="true">add</span></button>
+        <div class="sidebar-content">
+          <div class="inbox-heading">
+            <h2 id="inbox-heading">Conversations</h2>
+            <button class="icon-button" id="new-chat" type="button" aria-label="New conversation" title="New conversation"><span class="symbol" aria-hidden="true">add</span></button>
+          </div>
+          <div class="conversation-list" id="conversation-list"></div>
         </div>
-        <div class="conversation-list" id="conversation-list"></div>
       </aside>
 
       <header class="chat-header">
@@ -74,21 +71,23 @@
             <div class="composer-footer">
               <details class="voice-switch" id="voice-switch">
                 <summary id="voice-trigger"><span class="symbol" aria-hidden="true">auto_awesome</span><span id="voice-label">Choose voice</span><span id="intensity-label" class="intensity-label" hidden></span><span class="symbol" aria-hidden="true">expand_more</span></summary>
-                <div class="voice-sheet">
+                <div class="voice-sheet" inert>
                   <label class="search-field"><span class="symbol" aria-hidden="true">search</span><input type="search" id="voice-search" placeholder="Find a voice" aria-label="Find a voice" /></label>
                   <div id="voice-options" class="voice-options" aria-label="Voices"></div>
-                  <fieldset class="voice-intensity" id="voice-intensity">
+                  <fieldset class="voice-intensity" id="voice-intensity" data-level="medium" disabled>
                     <legend>Intensity</legend>
-                    <div class="segmented">
-                      <button type="button" data-intensity="light" aria-pressed="false">Light</button>
-                      <button type="button" data-intensity="medium" aria-pressed="true">Medium</button>
-                      <button type="button" data-intensity="heavy" aria-pressed="false">Heavy</button>
+                    <input class="intensity-slider" type="range" min="0" max="2" step="1" value="1" aria-label="Voice intensity" aria-valuetext="medium" />
+                    <div class="intensity-stops" aria-hidden="true">
+                      <span>Light</span><span>Medium</span><span>Heavy</span>
                     </div>
                   </fieldset>
                   <a href="/marketplace" data-route="/marketplace">Browse marketplace</a>
                 </div>
               </details>
-              <button class="send-button" type="submit">Send</button>
+              <div class="composer-actions">
+                <button type="button" class="icon-button" id="composer-expand" aria-controls="message-input" aria-expanded="false" aria-label="Expand composer" title="Expand composer"><span class="symbol" aria-hidden="true">expand_more</span></button>
+                <button class="send-button" type="submit">Send</button>
+              </div>
             </div>
           </form>
         </div>
@@ -96,16 +95,18 @@
       <button class="sidebar-backdrop" type="button" id="sidebar-backdrop" aria-label="Close sidebar" tabindex="-1" hidden></button>
 
       <aside class="details-panel sidebar" id="details-sidebar" aria-labelledby="details-title">
-        <h2 id="details-title">Conversation details</h2>
-        <p id="no-chat-details">No conversation selected</p>
-        <div id="chat-details" hidden>
-          <p class="details-kind" id="details-kind"></p>
-          <h3 class="details-name" id="details-name"></h3>
-          <dl class="details-metadata">
-            <div><dt>Created</dt><dd id="details-date"></dd></div>
-            <div><dt>Members</dt><dd id="details-count"></dd></div>
-          </dl>
-          <ul id="room-members" class="room-members"></ul>
+        <div class="sidebar-content">
+          <h2 id="details-title">Conversation details</h2>
+          <p id="no-chat-details">No conversation selected</p>
+          <div id="chat-details" hidden>
+            <p class="details-kind" id="details-kind"></p>
+            <h3 class="details-name" id="details-name"></h3>
+            <dl class="details-metadata">
+              <div><dt>Created</dt><dd id="details-date"></dd></div>
+              <div><dt>Members</dt><dd id="details-count"></dd></div>
+            </dl>
+            <ul id="room-members" class="room-members"></ul>
+          </div>
         </div>
       </aside>
 
@@ -121,6 +122,7 @@
               <select id="text-size-setting"><option value="small">Small</option><option value="default">Default</option><option value="large">Large</option></select>
             </label>
             <label class="settings-row">Reduce motion <input id="motion-setting" type="checkbox" /></label>
+            <div id="color-profile-settings"></div>
           </section>
           <section class="settings-group" aria-labelledby="shortcuts-title">
             <h2 id="shortcuts-title">Keyboard shortcuts</h2>
@@ -130,6 +132,19 @@
             <div id="keybind-settings"></div>
             <button class="outline-button" type="button" id="reset-preferences">Restore defaults</button>
           </section>
+          <section class="settings-group" aria-labelledby="account-title">
+            <h2 id="account-title">Account</h2>
+            <div class="settings-row">
+              <div class="account-profile">
+                <span class="avatar" id="profile-initial" aria-hidden="true"></span>
+                <strong id="profile-name"></strong>
+              </div>
+              <div class="settings-actions">
+                <a class="outline-button" href="/admin" id="admin-link" hidden>Admin console</a>
+                <button class="outline-button" type="button" id="sign-out">Sign out</button>
+              </div>
+            </div>
+          </section>
         </div>
       </main>
 
@@ -137,7 +152,7 @@
         <div class="utility-inner">
           <header class="utility-heading">
             <h1 tabindex="-1">Persona marketplace</h1>
-            <button class="send-button icon-text" type="button" id="upload-persona"><span class="symbol" aria-hidden="true">upload</span>Upload persona</button>
+            <button class="send-button icon-text" type="button" id="upload-persona"><span class="symbol" aria-hidden="true">upload</span>Upload personas</button>
           </header>
           <div class="market-toolbar">
             <label class="search-field"><span class="symbol" aria-hidden="true">search</span><input type="search" id="market-search" placeholder="Search personas" aria-label="Search personas" /></label>

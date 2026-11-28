@@ -6,7 +6,7 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, Path, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{COOKIE, HOST, SET_COOKIE},
@@ -18,7 +18,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::FromRow;
+use sqlx::{FromRow, SqliteExecutor};
 use uuid::Uuid;
 
 use crate::{AppState, decrypt_secret, encrypt_secret};
@@ -33,6 +33,10 @@ pub fn routes(state: AppState) -> Router {
         .route("/session", get(session))
         .route("/users", get(search_users))
         .route("/personas", get(list_personas).post(create_persona))
+        .route(
+            "/personas/batch",
+            post(create_persona_batch).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route(
             "/conversations",
             get(list_conversations).post(create_conversation),
@@ -51,7 +55,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/admin/providers/{id}", delete(remove_provider))
         .route("/admin/providers/{id}/default", post(set_default_provider))
         .route("/admin/usage", get(admin_usage))
-        .route("/admin/users", get(admin_users))
+        .route("/admin/users", get(admin_users).post(create_admin_user))
         .route("/admin/users/{id}", patch(update_user))
         .route("/admin/personas", get(admin_personas))
         .route("/admin/personas/{id}", delete(delete_shared_persona))
@@ -290,11 +294,17 @@ struct Credentials {
     password: String,
 }
 
+enum AccountCreation {
+    Registration,
+    InitialAdmin,
+    AdditionalAdmin,
+}
+
 async fn register(
     State(state): State<AppState>,
     Json(input): Json<Credentials>,
 ) -> Result<Response, ApiError> {
-    create_account(&state, input, false).await
+    create_account(&state, input, AccountCreation::Registration).await
 }
 
 async fn setup_admin(
@@ -309,13 +319,22 @@ async fn setup_admin(
             "Set up the administrator from localhost on the server.".into(),
         ));
     }
-    create_account(&state, input, true).await
+    create_account(&state, input, AccountCreation::InitialAdmin).await
+}
+
+async fn create_admin_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<Credentials>,
+) -> Result<Response, ApiError> {
+    admin_user(&state, &headers).await?;
+    create_account(&state, input, AccountCreation::AdditionalAdmin).await
 }
 
 async fn create_account(
     state: &AppState,
     input: Credentials,
-    is_admin: bool,
+    creation: AccountCreation,
 ) -> Result<Response, ApiError> {
     let username = input.username.trim();
     if username.len() < 3
@@ -343,6 +362,11 @@ async fn create_account(
     })
     .await
     .map_err(ApiError::internal)??;
+    let (is_admin, setup_complete) = match creation {
+        AccountCreation::Registration => (false, true),
+        AccountCreation::InitialAdmin => (true, false),
+        AccountCreation::AdditionalAdmin => (true, true),
+    };
     let id = Uuid::new_v4().to_string();
     let mut transaction = state.db.begin().await.map_err(ApiError::internal)?;
     // SQLite evaluates the setup condition within the same write as account creation.
@@ -356,7 +380,7 @@ async fn create_account(
     .bind(password_hash)
     .bind(is_admin)
     .bind(now())
-    .bind(!is_admin)
+    .bind(setup_complete)
     .execute(&mut *transaction)
     .await
     .map_err(|error| {
@@ -370,20 +394,28 @@ async fn create_account(
         }
     })?;
     if result.rows_affected() == 0 {
-        let message = if is_admin {
-            "The administrator has already been set up."
-        } else {
-            "Set up the administrator before creating a chat account."
+        let message = match creation {
+            AccountCreation::Registration => {
+                "Set up the administrator before creating a chat account."
+            }
+            AccountCreation::InitialAdmin => "The administrator has already been set up.",
+            AccountCreation::AdditionalAdmin => {
+                "Set up the first administrator before adding another."
+            }
         };
         return Err(ApiError(StatusCode::CONFLICT, message.into()));
     }
-    let cookie = store_session(&mut *transaction, &id).await?;
-    transaction.commit().await.map_err(ApiError::internal)?;
     let user = PublicUser {
         id,
         username: username.to_owned(),
         is_admin,
     };
+    if matches!(creation, AccountCreation::AdditionalAdmin) {
+        transaction.commit().await.map_err(ApiError::internal)?;
+        return Ok((StatusCode::CREATED, Json(json!({"user": user}))).into_response());
+    }
+    let cookie = store_session(&mut *transaction, &user.id).await?;
+    transaction.commit().await.map_err(ApiError::internal)?;
     Ok(signed_in_response(user, cookie))
 }
 
@@ -517,15 +549,41 @@ struct PersonaRow {
     era_place: String,
     description: String,
     visibility: String,
+    typography: String,
+}
+
+#[derive(Deserialize)]
+struct PersonaDocument {
+    name: Option<String>,
+    filename: Option<String>,
+    era_place: Option<String>,
+    description: Option<String>,
+    prompt_content: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct PersonaInput {
-    name: String,
-    era_place: Option<String>,
-    description: Option<String>,
-    prompt_content: Option<String>,
+    #[serde(flatten)]
+    document: PersonaDocument,
     visibility: String,
+}
+
+#[derive(Deserialize)]
+struct PersonaBatchInput {
+    personas: Vec<PersonaDocument>,
+    visibility: String,
+}
+
+#[derive(Serialize)]
+struct CreatedPersona {
+    id: String,
+    name: String,
+}
+
+struct PreparedPersona<'a> {
+    name: String,
+    style: &'a str,
+    profile: crate::personas::VoiceProfile,
 }
 
 async fn list_personas(
@@ -533,10 +591,10 @@ async fn list_personas(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
-    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,visibility FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
+    let rows = sqlx::query_as::<_, PersonaRow>("SELECT id,owner_id,name,era_place,description,visibility,typography FROM personas WHERE visibility='shared' OR owner_id=? ORDER BY name")
         .bind(user.id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
-        json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility})).collect::<Vec<_>>()}),
+        json!({"personas": rows.into_iter().map(|p| json!({"id":p.id,"owner_id":p.owner_id,"name":p.name,"era_place":p.era_place,"description":p.description,"visibility":p.visibility,"typography":p.typography})).collect::<Vec<_>>()}),
     ))
 }
 
@@ -544,26 +602,111 @@ async fn create_persona(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(input): Json<PersonaInput>,
+) -> Result<Json<CreatedPersona>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    check_persona_visibility(&input.visibility)?;
+    let persona = prepare_persona(&input.document)?;
+    let created = insert_persona(&state.db, &user.id, &input.visibility, persona).await?;
+    Ok(Json(created))
+}
+
+async fn create_persona_batch(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PersonaBatchInput>,
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
-    let name = input.name.trim();
-    if name.is_empty() || name.len() > 80 {
-        return Err(ApiError::bad("Persona name must be 1–80 characters"));
+    check_persona_visibility(&input.visibility)?;
+    if !(1..=20).contains(&input.personas.len()) {
+        return Err(ApiError::bad("Select between 1 and 20 persona files."));
     }
-    if input.visibility != "private" && input.visibility != "shared" {
+    let mut prepared = Vec::with_capacity(input.personas.len());
+    for (index, document) in input.personas.iter().enumerate() {
+        let label = document
+            .filename
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .map(|name| name.chars().take(120).collect::<String>())
+            .unwrap_or_else(|| format!("Persona {}", index + 1));
+        let persona = prepare_persona(document)
+            .map_err(|error| ApiError::bad(format!("{label}: {}", error.1)))?;
+        if persona.style.is_empty() {
+            return Err(ApiError::bad(format!("{label}: Add some voice notes.")));
+        }
+        prepared.push(persona);
+    }
+
+    let mut transaction = state.db.begin().await.map_err(ApiError::internal)?;
+    let mut created = Vec::with_capacity(prepared.len());
+    for persona in prepared {
+        created
+            .push(insert_persona(&mut *transaction, &user.id, &input.visibility, persona).await?);
+    }
+    transaction.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(json!({"personas": created})))
+}
+
+fn check_persona_visibility(visibility: &str) -> Result<(), ApiError> {
+    if visibility != "private" && visibility != "shared" {
         return Err(ApiError::bad("Choose private or shared visibility"));
     }
-    let style = crate::personas::style_instructions(input.prompt_content.as_deref().unwrap_or(""));
+    Ok(())
+}
+
+fn prepare_persona(input: &PersonaDocument) -> Result<PreparedPersona<'_>, ApiError> {
+    let notes = input.prompt_content.as_deref().unwrap_or("");
+    if notes.len() > 128 * 1024 {
+        return Err(ApiError::bad(
+            "Each persona file must be 128 KB or smaller.",
+        ));
+    }
+    let style = crate::personas::style_instructions(notes);
     if input.prompt_content.is_some() && style.is_empty() {
         return Err(ApiError::bad(
             "Add the persona's voice notes to the file before uploading.",
         ));
     }
+    let name = input
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            crate::personas::suggested_name(input.filename.as_deref().unwrap_or(""), style)
+        });
+    if name.chars().count() > 80 {
+        return Err(ApiError::bad("Persona name must be at most 80 characters"));
+    }
+    let profile = crate::personas::voice_profile(
+        &name,
+        input.era_place.as_deref().unwrap_or(""),
+        input.description.as_deref().unwrap_or(""),
+        style,
+    );
+    Ok(PreparedPersona {
+        name,
+        style,
+        profile,
+    })
+}
+
+async fn insert_persona(
+    executor: impl SqliteExecutor<'_>,
+    owner_id: &str,
+    visibility: &str,
+    persona: PreparedPersona<'_>,
+) -> Result<CreatedPersona, ApiError> {
+    let PreparedPersona {
+        name,
+        style,
+        profile,
+    } = persona;
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO personas(id,owner_id,name,era_place,description,prompt_content,visibility,created_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(&id).bind(user.id).bind(name).bind(input.era_place.unwrap_or_default()).bind(input.description.unwrap_or_default()).bind(style).bind(input.visibility).bind(now())
-        .execute(&state.db).await.map_err(ApiError::internal)?;
-    Ok(Json(json!({"id":id,"name":name})))
+    sqlx::query("INSERT INTO personas(id,owner_id,name,era_place,description,prompt_content,visibility,created_at,typography) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(&id).bind(owner_id).bind(&name).bind(profile.era).bind(profile.description).bind(style).bind(visibility).bind(now()).bind(profile.typography)
+        .execute(executor).await.map_err(ApiError::internal)?;
+    Ok(CreatedPersona { id, name })
 }
 
 #[derive(Deserialize)]
@@ -683,10 +826,10 @@ async fn list_messages(
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     ensure_member(&state, &id, &user.id).await?;
-    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64)>("SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
+    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64,String)>("SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at,m.typography FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
         .bind(id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
-        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at)| json!({"id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,"created_at":created_at})).collect::<Vec<_>>()}),
+        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at,typography)| json!({"id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,"created_at":created_at,"typography":typography})).collect::<Vec<_>>()}),
     ))
 }
 
@@ -758,6 +901,7 @@ struct ActivePersona {
     era_place: String,
     prompt_content: String,
     intensity: String,
+    typography: String,
 }
 
 #[derive(Deserialize)]
@@ -789,7 +933,7 @@ async fn send_message(
             "Write a message between 1 and 12,000 characters",
         ));
     }
-    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
+    let persona = sqlx::query_as::<_, ActivePersona>("SELECT p.id,p.name,p.era_place,p.prompt_content,m.intensity,p.typography FROM conversation_members m JOIN personas p ON p.id=m.persona_id WHERE m.conversation_id=? AND m.user_id=? AND (p.visibility='shared' OR p.owner_id=?)")
         .bind(&conversation_id).bind(&user.id).bind(&user.id).fetch_optional(&state.db).await.map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::bad("Choose a persona for this conversation before sending"))?;
     let provider = sqlx::query_as::<_, ProviderRow>("SELECT id,base_url,model,encrypted_key,input_cost_million,output_cost_million FROM providers WHERE enabled=1 ORDER BY is_default DESC,created_at DESC LIMIT 1")
@@ -910,11 +1054,11 @@ async fn send_message(
     .await?;
     let id = Uuid::new_v4().to_string();
     let timestamp = now();
-    sqlx::query("INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,created_at) VALUES(?,?,?,?,?,?,?)")
-        .bind(&id).bind(conversation_id).bind(&user.id).bind(&persona.id).bind(&original).bind(&rewritten).bind(timestamp)
+    sqlx::query("INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,created_at,typography) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(&id).bind(conversation_id).bind(&user.id).bind(&persona.id).bind(&original).bind(&rewritten).bind(timestamp).bind(&persona.typography)
         .execute(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
-        json!({"message":{"id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewritten,"created_at":timestamp},"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}}),
+        json!({"message":{"id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewritten,"created_at":timestamp,"typography":persona.typography},"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}}),
     ))
 }
 

@@ -1,6 +1,6 @@
-# Parlour
+# Parlour Prototype 1.0
 
-Parlour is the first web interface pass for the local-network historical voice messaging app. The Rust server serves the interface to other devices on the host machine's network.
+Parlour is a local-network web messenger with persona-based rewrites. See the [repository README](../README.md) for the quick start and the [Prototype 1.0 implementation record](<../CamHack 26 Out of Sync/App/Prototype 1.0.md>) for the delivered features and verification.
 
 ## Run locally
 
@@ -24,15 +24,23 @@ Run one Parlour server at a time. If port 3000 is already in use, open the runni
 
 Initial setup is only available on the server computer. If your database already has an administrator, use that account at `/admin/sign-in`. The server checks the admin role before serving the console or handling an admin request. Normal sign-up creates regular accounts.
 
+To add another administrator, open **Accounts → Create admin account** in the admin console and set their username and password. The new administrator can sign in at `/admin/sign-in`, and the administrator who created the account stays signed in.
+
 ## Chat layout
 
-**Menu** expands or folds the navigation sidebar. **Chats** opens the conversation list, and the info button in the top right opens **Conversation details**. Desktop sidebar preferences are saved in the browser. On smaller screens, press Escape or tap outside a chat drawer to close it. Click a rewritten message to expand its original text immediately below it.
+**Chats** in the navigation rail toggles the conversation list. The info button in the top right toggles **Conversation details**. Desktop sidebar preferences are saved in the browser. On smaller screens, press Escape or tap outside a chat drawer to close it. Click a rewritten message to expand its original text immediately below it.
+
+Chats, Settings, the marketplace, and the admin console slide in and fade into view. Drawers, the voice picker, dialogs, and the composer use shorter transitions. **Reduce motion** in Settings or the operating system turns them off.
+
+The input grows as you type, and the rounded composer border indicates text focus. **Expand composer** gives you more room for longer drafts. Use the slider in the voice picker to choose Light, Medium, or Heavy intensity for the current conversation. Parlour uses IBM Plex Sans for the interface and modern voices. Rewrites in classical voices use EB Garamond, with local serif fallbacks for characters outside its coverage.
 
 ## Settings and personas
 
-- **Settings** (`/settings`) controls theme, chat text size, motion, the send key, and navigation shortcuts. Record a shortcut with **Alt + Shift + a letter** or clear it. Settings are saved per account in this browser.
+- **Settings** (`/settings`) controls theme, colour profile, chat text size, motion, the send key, and navigation shortcuts. Choose a built-in colour profile or create one with your own accent and light and dark backgrounds. Record a shortcut with **Alt + Shift + a letter** or clear it. Settings are saved per account in this browser.
+- **Account** in Settings has **Sign out**. Administrators also have an **Admin console** link there.
+- The admin console uses the administrator's theme and colour profile from Settings. The **Shared personas** list refreshes while the console is visible, including after someone uploads a shared batch from another device.
 - **Persona marketplace** (`/marketplace`) offers three starter voices and shared uploads under **Explore**. **My personas** shows your own uploads. Choose a persona for the current conversation from the composer or the marketplace.
-- **Upload persona** is in the marketplace. A persona file contains just the voice notes, such as sentence rhythm, vocabulary, and tone. The import dialog suggests a name from the filename. You can edit the name and set the era, description, and visibility there. Optional Markdown front matter can supply `name`, `era`, and `description`. Parlour extracts the voice notes from older files that include the full prompt.
+- **Upload personas** is in the marketplace. Use **Choose files** to pick up to 20 Markdown or text files containing voice notes, each up to 128 KB. Choose private or shared visibility for the batch. Parlour saves the batch only if every file passes validation. It derives each name from the filename or a clear introduction, summarises the voice, infers an era when the notes give a clear cue, and chooses classical or modern typography. Optional Markdown front matter can still supply `name`, `era`, and `description`. Older full prompts still import.
 
 ## Current scope
 
@@ -47,3 +55,4 @@ Everyday apologies can use the selected voice with gentle phrasing. Messages inv
 The server combines each persona's voice notes with the shared rewriting rules, glossary, and output format in [prompts/persona-template.md](prompts/persona-template.md). The Obsidian vault has a [voice notes example](<../CamHack 26 Out of Sync/Personas/trump.md>) and the [Build Brief](<../CamHack 26 Out of Sync/App/Build Brief.md>).
 
 The icon font is a locally hosted [Google Material Symbols](https://developers.google.com/fonts/docs/material_symbols) subset. Its license is in [public/material-symbols.LICENSE.txt](public/material-symbols.LICENSE.txt).
+The Latin and Latin Extended subsets of IBM Plex Sans and EB Garamond are also hosted locally. Their Open Font Licenses are in [public/fonts](public/fonts).

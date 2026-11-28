@@ -5,8 +5,13 @@ const conversationList = document.querySelector("#conversation-list");
 const messageStream = document.querySelector("#message-stream");
 const composer = document.querySelector("#composer");
 const writer = document.querySelector("#message-input");
+const composerExpand = document.querySelector("#composer-expand");
 const voiceSwitch = document.querySelector("#voice-switch");
 const voiceSearch = document.querySelector("#voice-search");
+const voiceSheet = document.querySelector(".voice-sheet");
+const voiceIntensity = document.querySelector("#voice-intensity");
+const intensitySlider = voiceIntensity.querySelector("input");
+const intensityLevels = ["light", "medium", "heavy"];
 const chatView = document.querySelector(".chat-view");
 const chatHeader = document.querySelector(".chat-header");
 const utilityPages = {
@@ -23,18 +28,14 @@ let messageSnapshot;
 let expandedOriginals = new Set();
 
 const compactLayout = window.matchMedia("(max-width: 900px)");
-const menuToggle = document.querySelector("#menu-toggle");
-const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")].filter((button) => button !== menuToggle);
+const sidebarButtons = [...document.querySelectorAll(".sidebar-toggle")];
 const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
 const desktopDefaults = ["conversations-sidebar", "details-sidebar"];
 let desktopSidebars = desktopDefaults;
-let desktopMenuExpanded = false;
-let compactMenuExpanded = false;
 try {
   const saved = JSON.parse(localStorage.getItem("parlour-sidebars"));
   if (Array.isArray(saved)) {
     desktopSidebars = desktopDefaults.filter((id) => saved.includes(id));
-    desktopMenuExpanded = saved.includes("navigation-sidebar");
   }
 } catch {
   // Sidebar controls work even if browser storage is unavailable.
@@ -42,19 +43,17 @@ try {
 let openDrawer = null;
 
 function saveDesktopSidebars() {
-  const visible = desktopMenuExpanded ? [...desktopSidebars, "navigation-sidebar"] : desktopSidebars;
-  try { localStorage.setItem("parlour-sidebars", JSON.stringify(visible)); } catch {}
+  try { localStorage.setItem("parlour-sidebars", JSON.stringify(desktopSidebars)); } catch {}
 }
 
 function renderSidebars() {
-  const menuExpanded = compactLayout.matches ? compactMenuExpanded : desktopMenuExpanded;
-  menuToggle.setAttribute("aria-expanded", String(menuExpanded));
-  appFrame.classList.toggle("navigation-expanded", menuExpanded);
   const visible = compactLayout.matches ? [openDrawer] : desktopSidebars;
   for (const button of sidebarButtons) {
     const id = button.getAttribute("aria-controls");
     const expanded = currentRoute === "/" && visible.includes(id);
-    document.getElementById(id).hidden = !expanded;
+    const sidebar = document.getElementById(id);
+    sidebar.hidden = !expanded;
+    sidebar.inert = !expanded;
     button.setAttribute("aria-expanded", String(expanded));
     appFrame.classList.toggle(id + "-closed", !expanded);
   }
@@ -72,16 +71,6 @@ function closeDrawer() {
   renderSidebars();
   button.focus();
 }
-
-menuToggle.addEventListener("click", () => {
-  if (compactLayout.matches) {
-    compactMenuExpanded = !compactMenuExpanded;
-  } else {
-    desktopMenuExpanded = !desktopMenuExpanded;
-    saveDesktopSidebars();
-  }
-  renderSidebars();
-});
 
 for (const button of sidebarButtons) {
   button.addEventListener("click", () => {
@@ -110,16 +99,11 @@ document.addEventListener("keydown", (event) => {
       document.querySelector("#voice-trigger").focus();
     } else if (openDrawer) {
       closeDrawer();
-    } else if (compactLayout.matches && compactMenuExpanded) {
-      compactMenuExpanded = false;
-      renderSidebars();
-      menuToggle.focus();
     }
   }
 });
 compactLayout.addEventListener("change", () => {
   openDrawer = null;
-  compactMenuExpanded = false;
   renderSidebars();
 });
 renderSidebars();
@@ -245,6 +229,13 @@ async function loadPersonas() {
   renderMarketplace();
 }
 
+function showIntensity(index) {
+  const level = intensityLevels[index];
+  intensitySlider.value = index;
+  intensitySlider.setAttribute("aria-valuetext", level);
+  voiceIntensity.dataset.level = level;
+}
+
 function renderPersona(persona, intensity = "medium") {
   const pending = Boolean(activeConversation?.personaPending);
   document.querySelector("#voice-label").textContent = persona?.name ?? "Choose voice";
@@ -252,10 +243,9 @@ function renderPersona(persona, intensity = "medium") {
   intensityLabel.textContent = intensity;
   intensityLabel.hidden = !persona;
   document.querySelector("#voice-trigger").setAttribute("aria-disabled", String(pending));
-  document.querySelector("#voice-intensity").disabled = pending || !persona;
-  for (const button of document.querySelectorAll("[data-intensity]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.intensity === intensity));
-  }
+  voiceIntensity.disabled = pending || !persona;
+  const index = intensityLevels.indexOf(intensity);
+  showIntensity(index === -1 ? 1 : index);
   renderVoiceOptions();
 }
 
@@ -265,7 +255,7 @@ async function savePersona(personaId, intensity) {
   const persona = personas.find((item) => item.id === personaId);
   if (!persona) return false;
   chat.personaPending = true;
-  renderPersona(chat.persona, chat.persona?.intensity);
+  renderPersona(chat.persona, intensity);
   try {
     await api("/conversations/" + chat.id + "/persona", {
       method: "PUT",
@@ -327,6 +317,7 @@ document.querySelector("#voice-trigger").addEventListener("click", (event) => {
   if (activeConversation?.personaPending) event.preventDefault();
 });
 voiceSwitch.addEventListener("toggle", () => {
+  voiceSheet.inert = !voiceSwitch.open;
   if (voiceSwitch.open) {
     voiceSearch.value = "";
     renderVoiceOptions();
@@ -336,9 +327,17 @@ voiceSwitch.addEventListener("toggle", () => {
 document.addEventListener("pointerdown", (event) => {
   if (voiceSwitch.open && !voiceSwitch.contains(event.target)) voiceSwitch.open = false;
 });
-for (const button of document.querySelectorAll("[data-intensity]")) {
-  button.addEventListener("click", () => savePersona(activeConversation?.persona?.id, button.dataset.intensity));
-}
+intensitySlider.addEventListener("input", () => showIntensity(intensitySlider.valueAsNumber));
+intensitySlider.addEventListener("change", async () => {
+  const chat = activeConversation;
+  const intensity = intensityLevels[intensitySlider.valueAsNumber];
+  if (!chat?.persona || intensity === chat.persona.intensity) return;
+  const restoreFocus = document.activeElement === intensitySlider;
+  await savePersona(chat.persona.id, intensity);
+  if (restoreFocus && activeConversation === chat && voiceSwitch.open && document.activeElement === document.body) {
+    intensitySlider.focus({ preventScroll: true });
+  }
+});
 
 const marketSearch = document.querySelector("#market-search");
 const marketButtons = [...document.querySelectorAll("[data-market-filter]")];
@@ -408,10 +407,13 @@ for (const button of marketButtons) {
   });
 }
 document.querySelector("#upload-persona").addEventListener("click", () => {
-  openPersonaUpload(async () => {
+  openPersonaUpload(async ({ personas: added }) => {
     marketFilter = "mine";
     marketSearch.value = "";
-    try { await loadPersonas(); }
+    try {
+      await loadPersonas();
+      showToast(added.length === 1 ? "Persona uploaded." : `${added.length} personas uploaded.`);
+    }
     catch (error) { showToast(error.message); }
   });
 });
@@ -468,6 +470,7 @@ async function openConversation(chat) {
   renderConversations();
   document.querySelector("#chat-title").textContent = chat.title || "Conversation";
   document.querySelector("#composer-wrap").hidden = false;
+  sizeComposer();
   renderConversationDetails(chat);
   messageStream.replaceChildren();
   chat.personaPending = true;
@@ -527,6 +530,7 @@ function renderMessages(messages) {
     const own = message.sender_id === currentUser.id;
     const row = document.createElement("article");
     row.className = own ? "message-row sent" : "message-row";
+    row.dataset.typography = message.typography === "classical" ? "classical" : "modern";
     const metadata = document.createElement("div");
     metadata.className = "message-meta";
     const name = document.createElement("strong");
@@ -567,6 +571,7 @@ function renderMessages(messages) {
     bubble.setAttribute("aria-controls", original.id);
     const setOriginalVisibility = (open) => {
       original.hidden = !open;
+      original.inert = !open;
       bubble.setAttribute("aria-expanded", String(open));
       bubble.title = open ? "Hide original" : "Show original";
     };
@@ -634,7 +639,10 @@ composer.addEventListener("submit", async (event) => {
       method: "POST",
       body: JSON.stringify({ original: draft }),
     });
-    if (writer.value === draft) writer.value = "";
+    if (writer.value === draft) {
+      writer.value = "";
+      sizeComposer();
+    }
     await loadMessages();
   } catch (error) {
     showToast(error.message.replace(/\nOriginal message:[\s\S]*$/, ""));
@@ -644,6 +652,35 @@ composer.addEventListener("submit", async (event) => {
     composer.removeAttribute("aria-busy");
   }
 });
+
+let composerResize;
+
+function sizeComposer() {
+  composerResize?.cancel();
+  writer.style.height = "auto";
+  writer.style.height = writer.scrollHeight + "px";
+}
+
+composerExpand.addEventListener("click", () => {
+  const startHeight = writer.offsetHeight;
+  const expanded = composer.classList.toggle("composer-expanded");
+  const label = expanded ? "Collapse composer" : "Expand composer";
+  composerExpand.setAttribute("aria-expanded", String(expanded));
+  composerExpand.setAttribute("aria-label", label);
+  composerExpand.title = label;
+  sizeComposer();
+  const endHeight = writer.offsetHeight;
+  const styles = getComputedStyle(writer);
+  const duration = parseFloat(styles.getPropertyValue("--motion-standard"));
+  if (startHeight !== endHeight && duration > 0) {
+    composerResize = writer.animate(
+      [startHeight, endHeight].map((height) => ({ height: height + "px", minHeight: "0px", maxHeight: "none" })),
+      { duration, easing: styles.getPropertyValue("--motion-ease").trim() },
+    );
+  }
+});
+writer.addEventListener("input", sizeComposer);
+window.addEventListener("resize", sizeComposer);
 
 writer.addEventListener("keydown", (event) => {
   if (!matchesSendShortcut(event)) return;

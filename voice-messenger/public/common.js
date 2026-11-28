@@ -88,9 +88,12 @@ function showDialog({ title, message, content, action, danger = false, onSubmit 
   }
   form.append(actions);
   dialog.append(form);
-  dialog.addEventListener("close", () => {
-    dialog.remove();
+  dialog.addEventListener("close", async () => {
+    dialog.inert = true;
     if (previousFocus?.isConnected) previousFocus.focus();
+    // Keep the element in the top layer until its closing transition settles.
+    await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+    dialog.remove();
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();

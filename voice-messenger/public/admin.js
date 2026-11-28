@@ -119,7 +119,7 @@ function renderAccounts(users, currentUser) {
           method: "PATCH",
           body: JSON.stringify({ disabled: !user.disabled }),
         });
-        await loadAdmin();
+        await loadAccounts();
       },
     };
     adminRow(list, user.username, `${user.is_admin ? "Admin" : "Member"} · ${user.disabled ? "Disabled" : "Active"}`, action ? [action] : []);
@@ -144,7 +144,7 @@ function renderSharedPersonas(personas) {
         danger: true,
         onSubmit: async () => {
           await api(`/admin/personas/${persona.id}`, { method: "DELETE" });
-          await loadAdmin();
+          await loadSharedPersonas();
         },
       }),
     }]);
@@ -152,25 +152,78 @@ function renderSharedPersonas(personas) {
 }
 
 async function loadAdmin() {
-  const [providers, usage, accounts, shared, session] = await Promise.all([
+  const [providers, usage] = await Promise.all([
     api("/admin/providers"),
     api("/admin/usage"),
-    api("/admin/users"),
-    api("/admin/personas"),
-    api("/session"),
+    loadAccounts(),
   ]);
-  if (!session.user?.is_admin) {
-    window.location.replace("/admin/sign-in");
-    return;
-  }
   renderProviders(providers.providers);
   renderUsage(usage);
-  renderAccounts(accounts.users, session.user);
-  renderSharedPersonas(shared.personas);
 }
 
-document.querySelector("#refresh-admin").addEventListener("click", () => {
+async function loadAccounts() {
+  const currentUser = await adminSession;
+  const { users } = await api("/admin/users", { cache: "no-store" });
+  renderAccounts(users, currentUser);
+}
+
+let sharedPersonasRequest;
+let sharedPersonasSnapshot;
+
+async function loadSharedPersonas() {
+  const request = api("/admin/personas", { cache: "no-store" });
+  sharedPersonasRequest = request;
+  try {
+    const { personas } = await request;
+    if (sharedPersonasRequest !== request) return;
+    const snapshot = JSON.stringify(personas);
+    if (snapshot !== sharedPersonasSnapshot) {
+      renderSharedPersonas(personas);
+      sharedPersonasSnapshot = snapshot;
+    }
+  } finally {
+    if (sharedPersonasRequest === request) sharedPersonasRequest = undefined;
+  }
+}
+
+function refreshAdmin() {
   loadAdmin().catch(reportAdminError);
+  loadSharedPersonas().catch(reportAdminError);
+}
+
+function pollSharedPersonas() {
+  if (document.hidden || sharedPersonasRequest) return;
+  loadSharedPersonas().catch((error) => {
+    if (error.status === 401 || error.status === 403) reportAdminError(error);
+  });
+}
+
+document.querySelector("#refresh-admin").addEventListener("click", refreshAdmin);
+document.addEventListener("visibilitychange", pollSharedPersonas);
+window.setInterval(pollSharedPersonas, 5000);
+
+document.querySelector("#create-admin").addEventListener("click", () => {
+  const fields = document.createElement("div");
+  fields.className = "dialog-fields";
+  fields.innerHTML = `
+    <label>Username <input name="username" autocomplete="off" minlength="3" maxlength="32" required autofocus /></label>
+    <label>Password <input type="password" name="password" autocomplete="new-password" minlength="10" maxlength="128" required /></label>
+    <label>Confirm password <input type="password" name="confirmation" autocomplete="new-password" maxlength="128" required /></label>
+  `;
+  showDialog({
+    title: "Create admin account",
+    content: fields,
+    action: "Create account",
+    onSubmit: async ({ username, password, confirmation }) => {
+      if (password !== confirmation) throw new Error("The passwords do not match.");
+      const { user } = await api("/admin/users", {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      });
+      showToast(`Admin account created for ${user.username}.`);
+      loadAccounts().catch(reportAdminError);
+    },
+  });
 });
 
 const providerForm = document.querySelector("#provider-form");
@@ -202,4 +255,10 @@ document.querySelector("#admin-sign-out").addEventListener("click", async () => 
   }
 });
 
-loadAdmin().catch(reportAdminError);
+const adminSession = api("/session").then(({ user }) => {
+  if (!user?.is_admin) throw Object.assign(new Error("Admin sign-in required."), { status: 403 });
+  loadPreferences(user.id);
+  document.querySelector(".admin-page").dataset.ready = "";
+  return user;
+});
+refreshAdmin();

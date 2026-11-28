@@ -70,7 +70,211 @@ pub async fn initialize(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(&mut *tx)
         .await?;
     }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('voice-typography-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        sqlx::query("ALTER TABLE personas ADD COLUMN typography TEXT NOT NULL DEFAULT 'modern'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("ALTER TABLE messages ADD COLUMN typography TEXT NOT NULL DEFAULT 'modern'")
+            .execute(&mut *tx)
+            .await?;
+        let personas = sqlx::query_as::<_, (String, String, String, String, String)>(
+            "SELECT id,name,era_place,description,prompt_content FROM personas",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (id, name, era, description, notes) in personas {
+            let profile = voice_profile(&name, &era, &description, style_instructions(&notes));
+            sqlx::query("UPDATE personas SET era_place=?,description=?,typography=? WHERE id=?")
+                .bind(profile.era)
+                .bind(profile.description)
+                .bind(profile.typography)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query(
+            "UPDATE messages SET typography=COALESCE(
+                 (SELECT typography FROM personas WHERE personas.id=messages.persona_id), 'modern'
+             )",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await
+}
+
+pub fn suggested_name(filename: &str, notes: &str) -> String {
+    let mut stem = filename.rsplit(['\\', '/']).next().unwrap_or("");
+    while let Some((name, extension)) = stem.rsplit_once('.')
+        && ["md", "txt"]
+            .iter()
+            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    {
+        stem = name;
+    }
+    let stem = stem.replace(['_', '-'], " ");
+    let stem = stem.trim();
+    if stem.eq_ignore_ascii_case("confusian") {
+        return "Confucian".into();
+    }
+    if !stem.eq_ignore_ascii_case("persona") {
+        let mut chars = stem.chars();
+        if let Some(first) = chars.next() {
+            return first.to_uppercase().chain(chars).take(80).collect();
+        }
+    }
+    let first_line = notes
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && heading_text(line).is_none())
+        .unwrap_or_default();
+    let lowered = first_line.to_ascii_lowercase();
+    for prefix in [
+        "you speak like ",
+        "write like ",
+        "in the voice of ",
+        "voice: ",
+    ] {
+        if lowered.starts_with(prefix) {
+            let candidate = first_line[prefix.len()..]
+                .split([':', '.', ';', '—'])
+                .next()
+                .unwrap_or_default()
+                .trim();
+            if !candidate.is_empty() && candidate.split_whitespace().count() <= 5 {
+                return candidate.chars().take(80).collect();
+            }
+        }
+    }
+    "Untitled voice".into()
+}
+
+pub struct VoiceProfile {
+    pub era: String,
+    pub description: String,
+    pub typography: &'static str,
+}
+
+pub fn voice_profile(name: &str, era: &str, description: &str, style: &str) -> VoiceProfile {
+    let cues = format!("{name}\n{era}\n{style}").to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| cues.contains(word));
+    let eras: &[(&[&str], &str)] = &[
+        (
+            &["confucian", "confusian", "spring and autumn period"],
+            CONFUCIAN_ERA,
+        ),
+        (&["regency", "jane austen"], "England · Regency period"),
+        (
+            &["elizabethan", "shakespeare"],
+            "England · Elizabethan period",
+        ),
+        (&["renaissance", "machiavelli"], "Renaissance"),
+        (
+            &["victorian", "sherlock holmes", "oscar wilde", "dracula"],
+            "Victorian era",
+        ),
+        (&["medieval", "middle ages"], "Middle Ages"),
+        (&["julius caesar", "roman republic"], "Roman Republic"),
+        (&["socrates", "ancient greece"], "Classical Greece"),
+    ];
+    let known_era = eras
+        .iter()
+        .find(|(words, _)| has(words))
+        .map(|(_, label)| *label);
+    let classical = known_era.is_some()
+        || has(&[
+            "classical",
+            "archaic",
+            "antique phrasing",
+            "period vocabulary",
+            "old-fashioned",
+            "19th century",
+            "19th-century",
+            "gandalf",
+            "karamazov",
+            "abraham lincoln",
+            "古典",
+            "文言",
+            "古風",
+            "古风",
+        ]);
+    let typography = if classical { "classical" } else { "modern" };
+    let era = era.trim();
+    let era = if era.is_empty() || era.starts_with("{{") {
+        known_era
+            .or_else(|| {
+                has(&[
+                    "contemporary",
+                    "present-day",
+                    "21st century",
+                    "21st-century",
+                    "donald trump",
+                ])
+                .then_some("Contemporary")
+            })
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        era.to_owned()
+    };
+    let description = if description.trim().is_empty() {
+        let traits = [
+            (
+                "short sentences",
+                has(&[
+                    "short sentences",
+                    "short, simple",
+                    "short, plain",
+                    "short, balanced",
+                    "brief sentences",
+                ]),
+            ),
+            (
+                "colloquial phrasing",
+                has(&["colloquial", "conversational", "slang", "plainspoken"]),
+            ),
+            ("repetition", has(&["repetition", "repeated", "repeat "])),
+            (
+                "balanced rhythm",
+                has(&["parallel", "rhythmic", "balanced"]),
+            ),
+            (
+                "formal phrasing",
+                has(&["formal", "ceremonial", "courtly", "poised"]),
+            ),
+            (
+                "dry wit",
+                has(&["dry wit", "dry understatement", "dry sense of humour"]),
+            ),
+            ("emphasis", has(&["emphatic", "superlatives", "exaggerat"])),
+        ];
+        let traits: Vec<_> = traits
+            .into_iter()
+            .filter_map(|(label, found)| found.then_some(label))
+            .take(3)
+            .collect();
+        if traits.is_empty() {
+            if classical {
+                "Classical phrasing.".into()
+            } else {
+                "Voice based on the supplied notes.".into()
+            }
+        } else {
+            format!("Uses {}.", traits.join(", "))
+        }
+    } else {
+        description.trim().to_owned()
+    };
+    VoiceProfile {
+        era,
+        description,
+        typography,
+    }
 }
 
 /// A persona can be plain text. Extract the voice section from older full prompts.
