@@ -1,0 +1,205 @@
+function reportAdminError(error) {
+  if (error.status === 401 || error.status === 403) {
+    window.location.replace("/admin/sign-in");
+    return;
+  }
+  showToast(error.message);
+}
+
+function adminRow(container, titleText, detailText, actions = []) {
+  const row = document.createElement("div");
+  row.className = "admin-row";
+  const copy = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = titleText;
+  const detail = document.createElement("small");
+  detail.textContent = detailText;
+  copy.append(title, detail);
+  row.append(copy);
+  for (const action of actions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "outline-button";
+    button.textContent = action.label;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await action.run();
+      } catch (error) {
+        reportAdminError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    row.append(button);
+  }
+  container.append(row);
+}
+
+function renderProviders(providers) {
+  const list = document.querySelector("#provider-list");
+  list.replaceChildren();
+  for (const provider of providers) {
+    const detail = provider.is_default ? `${provider.base_url} · Default` : provider.base_url;
+    const actions = [];
+    if (!provider.is_default) actions.push({
+      label: "Make default",
+      run: async () => {
+        await api(`/admin/providers/${provider.id}/default`, { method: "POST" });
+        await loadAdmin();
+      },
+    });
+    actions.push({
+      label: "Remove",
+      run: () => showDialog({
+        title: `Remove ${provider.model}?`,
+        message: "This removes the connection and its saved key. Usage history stays available.",
+        action: "Remove model",
+        danger: true,
+        onSubmit: async () => {
+          await api(`/admin/providers/${provider.id}`, { method: "DELETE" });
+          await loadAdmin();
+        },
+      }),
+    });
+    adminRow(list, `${provider.name} · ${provider.model}`, detail, actions);
+  }
+}
+
+function renderUsage(usage) {
+  const { totals } = usage;
+  const summary = document.querySelector("#usage-summary");
+  summary.replaceChildren();
+  const cost = (value) => Number(value).toFixed(4);
+  for (const [label, value] of [
+    ["API calls", totals.calls],
+    ["Tokens", (totals.input_tokens + totals.output_tokens).toLocaleString()],
+    ["Estimated cost", cost(totals.estimated_cost)],
+    ["Failed calls", totals.failures],
+  ]) {
+    const item = document.createElement("div");
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const definition = document.createElement("dd");
+    definition.textContent = value;
+    item.append(term, definition);
+    summary.append(item);
+  }
+
+  const breakdowns = document.querySelector("#usage-breakdowns");
+  breakdowns.replaceChildren();
+  for (const [label, items] of [["By provider", usage.by_provider], ["By user", usage.by_user]]) {
+    if (items.length === 0) continue;
+    const heading = document.createElement("h3");
+    heading.textContent = label;
+    breakdowns.append(heading);
+    for (const item of items) {
+      const tokens = (item.input_tokens + item.output_tokens).toLocaleString();
+      adminRow(breakdowns, item.name ?? item.username, `${item.calls} calls · ${tokens} tokens · ${cost(item.estimated_cost)}`);
+    }
+  }
+  if (usage.recent_errors.length) {
+    const heading = document.createElement("h3");
+    heading.textContent = "Recent errors";
+    breakdowns.append(heading);
+    for (const item of usage.recent_errors) {
+      adminRow(breakdowns, `${item.provider} · ${item.username}`, item.error);
+    }
+  }
+}
+
+function renderAccounts(users, currentUser) {
+  const list = document.querySelector("#admin-users");
+  list.replaceChildren();
+  for (const user of users) {
+    const action = user.id === currentUser.id ? undefined : {
+      label: user.disabled ? "Enable" : "Disable",
+      run: async () => {
+        await api(`/admin/users/${user.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ disabled: !user.disabled }),
+        });
+        await loadAdmin();
+      },
+    };
+    adminRow(list, user.username, `${user.is_admin ? "Admin" : "Member"} · ${user.disabled ? "Disabled" : "Active"}`, action ? [action] : []);
+  }
+}
+
+function renderSharedPersonas(personas) {
+  const list = document.querySelector("#admin-personas");
+  list.replaceChildren();
+  if (!personas.length) {
+    list.textContent = "No shared personas";
+    return;
+  }
+  for (const persona of personas) {
+    const detail = [persona.era_place, persona.owner].filter(Boolean).join(" · ");
+    adminRow(list, persona.name, detail, [{
+      label: "Remove",
+      run: () => showDialog({
+        title: `Remove ${persona.name}?`,
+        message: "This removes the persona from the marketplace and clears it from conversations that use it.",
+        action: "Remove persona",
+        danger: true,
+        onSubmit: async () => {
+          await api(`/admin/personas/${persona.id}`, { method: "DELETE" });
+          await loadAdmin();
+        },
+      }),
+    }]);
+  }
+}
+
+async function loadAdmin() {
+  const [providers, usage, accounts, shared, session] = await Promise.all([
+    api("/admin/providers"),
+    api("/admin/usage"),
+    api("/admin/users"),
+    api("/admin/personas"),
+    api("/session"),
+  ]);
+  if (!session.user?.is_admin) {
+    window.location.replace("/admin/sign-in");
+    return;
+  }
+  renderProviders(providers.providers);
+  renderUsage(usage);
+  renderAccounts(accounts.users, session.user);
+  renderSharedPersonas(shared.personas);
+}
+
+document.querySelector("#refresh-admin").addEventListener("click", () => {
+  loadAdmin().catch(reportAdminError);
+});
+
+const providerForm = document.querySelector("#provider-form");
+providerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = providerForm.querySelector("[type=submit]");
+  const payload = Object.fromEntries(new FormData(providerForm));
+  payload.input_cost_million = Number(payload.input_cost_million);
+  payload.output_cost_million = Number(payload.output_cost_million);
+  button.disabled = true;
+  try {
+    await api("/admin/providers", { method: "POST", body: JSON.stringify(payload) });
+    providerForm.reset();
+    await loadAdmin();
+    showToast("Provider saved.");
+  } catch (error) {
+    reportAdminError(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#admin-sign-out").addEventListener("click", async () => {
+  try {
+    await api("/logout", { method: "POST" });
+    window.location.replace("/admin/sign-in");
+  } catch (error) {
+    reportAdminError(error);
+  }
+});
+
+loadAdmin().catch(reportAdminError);
