@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Personas/confusian.md",
+                "file": "Personas/Oscar Wilde.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "confusian"
+              "title": "Oscar Wilde"
             }
           }
         ]
@@ -190,8 +190,20 @@
   },
   "active": "84fc7fee17d1c631",
   "lastOpenFiles": [
-    "Personas/00 Example persona.md.md",
+    "Personas/Socrates.md",
+    "Personas/Oscar Wilde.md",
+    "Personas/William Shakespeare.md",
+    "Personas/Yoda.md",
+    "Personas/Winston Churchill.md",
+    "Personas/Machiavelli.md",
+    "Personas/Sherlock Holmes.md",
+    "Personas/Julius Caesar.md",
+    "Personas/Gandalf.md",
+    "Personas/Jane Austen.md",
+    "Personas/Abraham Lincoln.md",
     "Personas/confusian.md",
+    "Personas/Dracula.md",
+    "Personas/00 Example persona.md.md",
     "Personas",
     "App/Ideas.md",
     "App/Build Brief.md",
