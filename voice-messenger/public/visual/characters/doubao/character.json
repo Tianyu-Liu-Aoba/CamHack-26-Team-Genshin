@@ -1,0 +1,8 @@
+{
+  "id": "doubao",
+  "name": "Doubao",
+  "artwork": {
+    "neutral": "neutral.webp",
+    "smile": "smile.webp"
+  }
+}

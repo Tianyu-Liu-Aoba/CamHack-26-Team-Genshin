@@ -1,0 +1,8 @@
+{
+  "id": "grok",
+  "name": "Grok",
+  "artwork": {
+    "neutral": "neutral.webp",
+    "smile": "smile.webp"
+  }
+}

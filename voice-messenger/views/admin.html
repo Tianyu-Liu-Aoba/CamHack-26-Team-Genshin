@@ -9,7 +9,7 @@
     <script src="/common.js" defer></script>
     <script src="/color-profiles.js" defer></script>
     <script src="/preferences.js" defer></script>
-    <script src="/admin.js?v=page-motion" defer></script>
+    <script src="/admin.js?v=codex-drawing" defer></script>
   </head>
   <body>
     <main class="admin-page">
@@ -35,6 +35,16 @@
             <button class="send-button" type="submit">Save connection</button>
           </form>
           <div id="provider-list" class="admin-list"></div>
+        </section>
+        <section class="admin-section">
+          <h2>Avatar drawing</h2>
+          <form id="codex-drawing-form" class="provider-form" method="post">
+            <p id="image-provider-status" role="status"></p>
+            <div class="admin-actions">
+              <button class="send-button" type="submit">Enable Codex drawing</button>
+              <button class="outline-button" type="button" id="remove-image-provider" hidden>Disable Codex drawing</button>
+            </div>
+          </form>
         </section>
         <section class="admin-section">
           <header class="admin-section-title">

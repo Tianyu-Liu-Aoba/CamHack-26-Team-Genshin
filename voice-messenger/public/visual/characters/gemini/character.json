@@ -1,0 +1,8 @@
+{
+  "id": "gemini",
+  "name": "Gemini",
+  "artwork": {
+    "neutral": "neutral.webp",
+    "smile": "smile.webp"
+  }
+}

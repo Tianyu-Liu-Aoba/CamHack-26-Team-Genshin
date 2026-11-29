@@ -23,6 +23,8 @@ use uuid::Uuid;
 
 use crate::{AppState, decrypt_secret, easter_eggs, encrypt_secret, personas};
 
+pub(crate) mod visual;
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -59,6 +61,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/admin/users/{id}", patch(update_user))
         .route("/admin/personas", get(admin_personas))
         .route("/admin/personas/{id}", delete(delete_shared_persona))
+        .merge(visual::routes())
         .with_state(state)
 }
 
@@ -873,8 +876,10 @@ async fn select_persona(
         return Err(ApiError::not_found());
     }
     let intensity = input.intensity.unwrap_or_else(|| "medium".into());
-    if !["light", "medium", "heavy"].contains(&intensity.as_str()) {
-        return Err(ApiError::bad("Intensity must be light, medium, or heavy"));
+    if !["light", "medium", "heavy", "ultra"].contains(&intensity.as_str()) {
+        return Err(ApiError::bad(
+            "Intensity must be light, medium, heavy, or ultra",
+        ));
     }
     sqlx::query("UPDATE conversation_members SET persona_id=?,intensity=? WHERE conversation_id=? AND user_id=?")
         .bind(&input.persona_id).bind(intensity).bind(id).bind(user.id).execute(&state.db).await.map_err(ApiError::internal)?;
@@ -918,6 +923,16 @@ struct ActivePersona {
     intensity: String,
     typography: String,
 }
+
+#[derive(FromRow, Serialize)]
+struct ContextMessage {
+    speaker: String,
+    from_sender: bool,
+    text: String,
+}
+
+const ULTRA_CONTEXT_MESSAGES: i64 = 12;
+const ULTRA_CONTEXT_CHARS_PER_MESSAGE: i64 = 700;
 
 #[derive(Deserialize)]
 struct ProviderInput {
@@ -980,10 +995,46 @@ async fn send_message(
     if let Some(egg) = candidate {
         system_prompt.push_str(&easter_eggs::joke_prompt(egg));
     }
-    let safe_message = original
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let mut user_prompt = String::new();
+    if persona.intensity == "ultra" {
+        let mut recent = sqlx::query_as::<_, ContextMessage>(
+            "SELECT u.username AS speaker, m.sender_id = ? AS from_sender,
+                    substr(m.rewritten_text, 1, ?) AS text
+             FROM messages m JOIN users u ON u.id=m.sender_id
+             WHERE m.conversation_id=? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?",
+        )
+        .bind(&user.id)
+        .bind(ULTRA_CONTEXT_CHARS_PER_MESSAGE)
+        .bind(&conversation_id)
+        .bind(ULTRA_CONTEXT_MESSAGES)
+        .fetch_all(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+        recent.reverse();
+        system_prompt.push_str(personas::ULTRA_CONTEXT_RULES);
+        user_prompt.push_str(&personas::ultra_context_data(&json!(recent)));
+        let audience = sqlx::query_as::<_, personas::AudienceMember>(
+            "SELECT p.name AS voice, p.era_place AS era
+             FROM conversation_members m
+             JOIN users u ON u.id = m.user_id
+             LEFT JOIN personas p ON p.id = m.persona_id
+             WHERE m.conversation_id = ? AND m.user_id <> ? AND u.disabled = 0
+             ORDER BY u.username COLLATE NOCASE",
+        )
+        .bind(&conversation_id)
+        .bind(&user.id)
+        .fetch_all(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+        if let Some(data) = personas::audience_data(&audience) {
+            system_prompt.push_str(personas::AUDIENCE_RULES);
+            user_prompt.push_str(&data);
+        }
+    }
+    user_prompt.push_str(&format!(
+        "<message>{}</message>",
+        personas::escape_prompt_data(&original)
+    ));
     let endpoint = if provider.base_url.ends_with("/chat/completions") {
         provider.base_url.clone()
     } else {
@@ -1000,7 +1051,7 @@ async fn send_message(
             "model": provider.model,
             "messages": [
                 {"role":"system","content":system_prompt},
-                {"role":"user","content":format!("<message>{safe_message}</message>")}
+                {"role":"user","content":user_prompt}
             ],
             "stream": false
         }))
