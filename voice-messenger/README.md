@@ -45,7 +45,7 @@ The input grows as you type, and the rounded composer border indicates text focu
 - **Settings** (`/settings`) controls theme, colour profile, chat text size, motion, the send key, and navigation shortcuts. Choose a built-in colour profile or create one with your own accent and light and dark backgrounds. Record a shortcut with **Alt + Shift + a letter** or clear it. Settings are saved per account in this browser.
 - **Account** in Settings has **Sign out**. Administrators also have an **Admin console** link there.
 - The admin console uses the administrator's theme and colour profile from Settings. The **Shared personas** list refreshes while the console is visible, including after someone uploads a shared batch from another device.
-- **Persona marketplace** (`/marketplace`) offers four starter voices and shared uploads under **Explore**, including Beethoven. **My personas** shows your own uploads. Choose a persona for the current conversation from the composer or the marketplace.
+- **Persona marketplace** (`/marketplace`) offers 18 built-in shared voices, including Beethoven, plus shared uploads under **Explore**. Built-ins are seeded automatically on startup for new and existing databases; no manual upload is needed. **My personas** shows your own uploads. Choose a persona for the current conversation from the composer or the marketplace.
 - **Upload personas** is in the marketplace. Use **Choose files** to pick up to 20 Markdown or text files containing voice notes, each up to 128 KB. Choose private or shared visibility for the batch. Parlour saves the batch only if every file passes validation. It derives each name from the filename or a clear introduction, summarises the voice, infers an era when the notes give a clear cue, and chooses classical or modern typography. Optional Markdown front matter can still supply `name`, `era`, and `description`. Older full prompts still import.
 
 ## Current scope
@@ -64,22 +64,24 @@ The [team’s trigger list](<../CamHack 26 Out of Sync/Easter eggs.md>) runs aga
 
 Every Marketplace persona has a **Play Easter egg** preview, including uploaded voices. A new non-serious rewrite plays its full-window scene when it matches a persona-specific trigger or contains the shared phrase **plot twist**. Scenes use individual typography, stage effects and props. Move the pointer over the saved Easter egg card to trail persona glyphs or press **Replay** to see the scene again. Reduce motion shows a still scene.
 
+Cutscenes use short, locally synthesized sound cues timed to their animations. Clicking a scene’s action button plays its cue again each time; Beethoven’s **Play motif** button restarts the clip. Use **Mute sounds** in a scene or turn **Cutscene sound effects** off in Settings to control the synthesized cues. The preference is saved per account; muting stops current cues, and unmuting plays only cues that have not passed.
+
 Included persona scenes:
 
-1. **Julius Caesar** — a campaign map and stamped triumph.
-2. **Sherlock Holmes** — a clue board resolves into the case conclusion.
-3. **Machiavelli** — a chessboard frames a calculated move.
-4. **Dracula** — bats cross a moonlit castle skyline.
-5. **Abraham Lincoln** — a speech draft appears on ruled parchment.
-6. **William Shakespeare** — theatre curtains part for a comic stage exit.
-7. **Winston Churchill** — a field report marks the next position.
-8. **Confucius** — an ink-wash tea scene settles into balance.
-9. **Donald Trump** — a gold marquee opens under bright spotlights.
-10. **Dmitri Karamazov** — two opposing portraits meet at the divide.
-11. **Beethoven** — notes rise across a moving musical staff.
-12. **Yoda** — a small ship traces an orbit through a starfield.
+1. **Julius Caesar** — a campaign map and stamped triumph. **Trigger:** “I came, I saw, I conquered” or “veni vidi vici.”
+2. **Sherlock Holmes** — a clue board resolves into the case conclusion. **Triggers:** “221B,” “elementary,” or “Watson”; or “watched,” “missing,” or “can’t explain.”
+3. **Machiavelli** — a chessboard frames a calculated move. **Trigger:** ask for help or directly praise the persona (for example, “you’re brilliant”).
+4. **Dracula** — bats cross a moonlit castle skyline. **Trigger:** send a message between 00:00 and 00:59 UTC.
+5. **Abraham Lincoln** — a speech draft appears on ruled parchment. **Trigger:** “long time.”
+6. **William Shakespeare** — theatre curtains part for a comic stage exit. **Triggers:** “goodbye,” “farewell,” or “leave.”
+7. **Winston Churchill** — a field report marks the next position. **Trigger:** an unnegated encouragement such as “keep going,” “persist,” “try,” “effort,” or “continue.”
+8. **Confucius** — an ink-wash tea scene settles into balance. **Trigger:** “thank you.”
+9. **Donald Trump** — a gold marquee opens under bright spotlights. **Triggers:** praise using “good,” “great,” “excellent,” or “best”; or criticism using “bad,” “terrible,” “awful,” or “disaster.”
+10. **Dmitri Karamazov** — two opposing portraits meet at the divide. **Trigger:** a contradiction such as “I love” and “I hate,” “I want” and “I don’t want,” or “is true” and “is false.”
+11. **Beethoven** — notes rise across a moving musical staff. **Triggers:** “music,” “symphony,” “concert,” or “piano.”
+12. **Yoda** — a small ship collides with a planet and rebounds in a spark. **Trigger:** “patience.”
 
-Send **You shall not pass** with Gandalf selected to play a short full-window scene on the bridge. **Skip scene** or Escape closes it, and the **Replay** button opens it again. Gandalf’s Marketplace card also previews it. Reduce motion shows the same illustrated scene as a still.
+Send **“You shall not pass”** with Gandalf selected to play the short full-window bridge scene. After a conversation has been idle for an hour, a new message can trigger Gandalf’s wizard-arrival scene. **Skip scene** or Escape closes a scene, and **Replay** opens it again. Marketplace previews are playable without a text trigger. Reduce motion shows a still scene.
 
 When a trigger matches, the server asks the configured rewrite model for an optional punchline in the same response. Each scene has a built-in joke if the field is absent or invalid. The server records the scene and punchline alongside the message so conversation members see the same result. A model response must explicitly mark the message as non-serious for a scene to appear, and music plays on request. Opening an existing conversation shows its stored punchlines.
 

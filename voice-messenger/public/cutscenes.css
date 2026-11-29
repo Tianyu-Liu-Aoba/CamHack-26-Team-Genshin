@@ -87,7 +87,7 @@
   overflow-wrap: anywhere;
   animation: signature-caption calc(420ms * var(--scene-motion)) ease-out calc(860ms * var(--scene-motion)) both;
 }
-.signature-action, .signature-skip {
+.signature-action, .signature-skip, .signature-sound {
   min-height: 44px;
   padding: 7px 15px;
   border: 1px solid var(--scene-accent);
@@ -96,15 +96,20 @@
   color: var(--scene-text);
   font-weight: 650;
 }
-.signature-action:hover, .signature-skip:hover {
+.signature-action:hover, .signature-skip:hover, .signature-sound:hover {
   background: color-mix(in srgb, var(--scene-panel) 83%, var(--scene-accent));
 }
-.signature-skip {
+.signature-controls {
   position: absolute;
   z-index: 2;
   top: max(14px, env(safe-area-inset-top));
   right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
+.signature-skip { position: static; }
 .signature-cutscene :focus-visible { outline-color: var(--scene-accent); }
 .signature-content .egg-particles { --egg-accent: var(--scene-accent); }
 
@@ -191,6 +196,7 @@
     linear-gradient(35deg, transparent 49.7%, #ffd484 49.8% 50.1%, transparent 50.3%),
     linear-gradient(#ffd484 0 0) 69% 35% / 2px 38% no-repeat;
   mask-image: radial-gradient(ellipse, #000, transparent 76%);
+  animation: scene-dispatch calc(1.7s * var(--scene-motion)) ease-out both;
 }
 [data-scene="confucian"] .signature-view::before {
   opacity: .55;
@@ -226,13 +232,6 @@
     radial-gradient(ellipse at 50% 30%, transparent 0 24%, #aaf3bf77 24.3% 24.6%, transparent 24.9%);
   animation: scene-orbit calc(3.8s * var(--scene-motion)) linear both;
 }
-[data-scene="yoda"] .signature-decor::after {
-  width: 20px;
-  height: 11px;
-  border-radius: 80% 20% 70% 30%;
-  transform-origin: 50% 50%;
-}
-
 /* Roman inscription and magical title cards */
 [data-scene="caesar"] {
   --scene-bg: #29130e;
@@ -473,17 +472,68 @@
   border-radius: 50%;
   transform: rotate(-17deg);
 }
-[data-layout="orbit"] .signature-decor::after {
+[data-layout="orbit"] .signature-orbit-scene {
   position: absolute;
-  top: 48%;
-  left: 50%;
-  width: 18px;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.signature-orbit-planet, .signature-orbit-ship, .signature-orbit-impact {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.signature-orbit-planet {
+  top: 43%;
+  left: 78%;
+  width: clamp(64px, 12vmin, 140px);
   aspect-ratio: 1;
+  background:
+    radial-gradient(ellipse at 30% 28%, #e0ffe8 0 3%, transparent 4%),
+    radial-gradient(ellipse at 38% 36%, #92dba8 0 9%, transparent 10%),
+    radial-gradient(ellipse at 68% 64%, #437c83 0 12%, transparent 13%),
+    radial-gradient(circle at 35% 30%, #b8efca, #4b8c89 62%, #1b3c58);
+  box-shadow: 0 0 38px #91fac05c, inset -12px -10px 24px #07111b99;
+}
+.signature-orbit-ship {
+  top: 72%;
+  left: 14%;
+  width: clamp(26px, 4.4vmin, 50px);
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: linear-gradient(160deg, #f8fff8, #aaf3bf 58%, #61a8c0);
+  clip-path: polygon(50% 0, 76% 34%, 100% 100%, 50% 80%, 0 100%, 24% 34%);
+  filter: drop-shadow(0 0 8px #aaf3bf);
+}
+.signature-orbit-ship[data-collided] {
+  filter: drop-shadow(0 0 12px #fff1a8);
+}
+.signature-orbit-impact {
+  top: 50%;
+  left: 50%;
+  width: clamp(34px, 8vmin, 88px);
+  aspect-ratio: 1;
+  opacity: 0;
+  background: radial-gradient(circle, #fff 0 7%, #c9ffe1 8% 18%, #aaf3bf55 20% 35%, transparent 68%);
+}
+.signature-orbit-impact::before, .signature-orbit-impact::after {
+  position: absolute;
+  inset: 0;
   content: "";
   border-radius: 50%;
-  background: var(--scene-accent);
-  box-shadow: 0 0 22px #a8ffd48f;
-  animation: signature-pebble calc(4s * var(--scene-motion)) ease-out both;
+}
+.signature-orbit-impact::before {
+  border: 2px solid #e4ffef;
+  box-shadow: 0 0 18px #aaf3bf;
+}
+.signature-orbit-impact::after {
+  background: conic-gradient(from 0deg, transparent 0 8%, #d9ffea 9% 12%, transparent 13% 25%, #d9ffea 26% 29%, transparent 30% 42%, #d9ffea 43% 46%, transparent 47% 60%, #d9ffea 61% 64%, transparent 65% 78%, #d9ffea 79% 82%, transparent 83%);
+  mask-image: radial-gradient(circle, transparent 0 24%, #000 29% 42%, transparent 50%);
+}
+.signature-orbit-impact[data-active] {
+  animation: orbit-impact calc(620ms * var(--scene-motion)) ease-out both;
 }
 
 /* Gilt frame, porcelain, and the comic prop box */
@@ -554,10 +604,6 @@
 @keyframes signature-curtain { to { transform: translateX(calc(80% * var(--curtain-direction, -1))); } }
 @keyframes signature-ink { from { opacity: 0; transform: scale(.83); } }
 @keyframes signature-balloon { from { transform: translateY(18vh) scale(.35); opacity: 0; } 65% { transform: scale(1.06); } }
-@keyframes signature-pebble {
-  from { transform: rotate(-110deg) translateX(30vmin); opacity: 0; }
-  to { transform: rotate(252deg) translateX(27vmin); }
-}
 @keyframes signature-plate { from { transform: rotate(-22deg) scale(.7); opacity: 0; } }
 @keyframes scene-map { from { transform: scale(.72) rotate(-8deg); opacity: 0; } }
 @keyframes scene-evidence { from { transform: scale(.82); opacity: 0; } }
@@ -572,6 +618,12 @@
 @keyframes scene-spotlight { from { opacity: 0; } }
 @keyframes scene-double { from { transform: scaleX(.55); opacity: 0; } }
 @keyframes scene-orbit { to { transform: rotate(360deg); } }
+@keyframes scene-dispatch { from { transform: scale(.88); opacity: 0; } }
+@keyframes orbit-impact {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.2); }
+  24% { opacity: 1; }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+}
 
 :root.reduce-motion .signature-cutscene { --scene-motion: 0; }
 @media (prefers-reduced-motion: reduce) { .signature-cutscene { --scene-motion: 0; } }

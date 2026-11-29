@@ -12,6 +12,12 @@ struct Starter {
     style: &'static str,
 }
 
+struct BundledPersona {
+    id: &'static str,
+    name: &'static str,
+    notes: &'static str,
+}
+
 const STARTERS: &[Starter] = &[
     Starter {
         id: "starter-confucian",
@@ -33,6 +39,81 @@ const STARTERS: &[Starter] = &[
         era: "London · Late 16th century",
         description: "A theatrical voice with crisp rhythm and vivid imagery.",
         style: "Use lively rhythm and occasional period vocabulary appropriate to the selected intensity. Keep images grounded in the original message. Avoid forced rhymes and stock exclamations.",
+    },
+];
+
+const BUNDLED_PERSONAS: &[BundledPersona] = &[
+    BundledPersona {
+        id: "builtin-abraham-lincoln",
+        name: "Abraham Lincoln",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Abraham Lincoln.md"),
+    },
+    BundledPersona {
+        id: "builtin-dmitri-karamazov",
+        name: "Dmitri Fyodorovich Karamazov",
+        notes: include_str!(
+            "../../CamHack 26 Out of Sync/Personas/Dmitri Fyodorovich Karamazov.md"
+        ),
+    },
+    BundledPersona {
+        id: "builtin-dracula",
+        name: "Dracula",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Dracula.md"),
+    },
+    BundledPersona {
+        id: "builtin-gandalf",
+        name: "Gandalf",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Gandalf.md"),
+    },
+    BundledPersona {
+        id: "builtin-jane-austen",
+        name: "Jane Austen",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Jane Austen.md"),
+    },
+    BundledPersona {
+        id: "builtin-julius-caesar",
+        name: "Julius Caesar",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Julius Caesar.md"),
+    },
+    BundledPersona {
+        id: "builtin-machiavelli",
+        name: "Machiavelli",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Machiavelli.md"),
+    },
+    BundledPersona {
+        id: "builtin-oscar-wilde",
+        name: "Oscar Wilde",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Oscar Wilde.md"),
+    },
+    BundledPersona {
+        id: "builtin-sherlock-holmes",
+        name: "Sherlock Holmes",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Sherlock Holmes.md"),
+    },
+    BundledPersona {
+        id: "builtin-socrates",
+        name: "Socrates",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Socrates.md"),
+    },
+    BundledPersona {
+        id: "builtin-william-shakespeare",
+        name: "William Shakespeare",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/William Shakespeare.md"),
+    },
+    BundledPersona {
+        id: "builtin-winston-churchill",
+        name: "Winston Churchill",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Winston Churchill.md"),
+    },
+    BundledPersona {
+        id: "builtin-yoda",
+        name: "Yoda",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/Yoda.md"),
+    },
+    BundledPersona {
+        id: "builtin-donald-trump",
+        name: "Donald Trump",
+        notes: include_str!("../../CamHack 26 Out of Sync/Personas/trump.md"),
     },
 ];
 
@@ -171,6 +252,41 @@ pub async fn initialize(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         )
         .execute(&mut *tx)
         .await?;
+    }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('bundled-personas-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        for persona in BUNDLED_PERSONAS {
+            let style = style_instructions(persona.notes);
+            if style.is_empty() {
+                return Err(sqlx::Error::Protocol(format!(
+                    "Bundled persona {} has no style instructions",
+                    persona.name
+                )));
+            }
+            let profile = voice_profile(persona.name, "", "", style);
+            sqlx::query(
+                "INSERT INTO personas
+                 (id,name,era_place,description,prompt_content,visibility,created_at,typography)
+                 SELECT ?,?,?,?,?, 'shared',unixepoch(),?
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM personas
+                     WHERE lower(trim(name))=lower(trim(?)) AND visibility='shared'
+                 )",
+            )
+            .bind(persona.id)
+            .bind(persona.name)
+            .bind(profile.era)
+            .bind(profile.description)
+            .bind(style)
+            .bind(profile.typography)
+            .bind(persona.name)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     tx.commit().await
 }
@@ -489,4 +605,67 @@ pub fn rewrite_prompt(
         }
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    #[tokio::test]
+    async fn initialize_seeds_bundled_personas_once_as_shared() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE app_migrations (name TEXT PRIMARY KEY)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE personas (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT,
+                name TEXT NOT NULL,
+                era_place TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                prompt_content TEXT NOT NULL DEFAULT '',
+                visibility TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TABLE messages (
+                id TEXT PRIMARY KEY,
+                persona_id TEXT,
+                original_text TEXT NOT NULL,
+                rewritten_text TEXT NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        initialize(&pool).await.unwrap();
+        initialize(&pool).await.unwrap();
+
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM personas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(total as usize, STARTERS.len() + 1 + BUNDLED_PERSONAS.len());
+        let invalid_bundled: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM personas
+             WHERE id LIKE 'builtin-%'
+               AND (owner_id IS NOT NULL OR visibility!='shared' OR prompt_content='')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(invalid_bundled, 0);
+    }
 }
