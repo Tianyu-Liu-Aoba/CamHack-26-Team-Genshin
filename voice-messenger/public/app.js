@@ -611,9 +611,10 @@ function renderMessages(messages, previousIds) {
     setEmptyMessage("No messages");
     return;
   }
-  const arrivals = previousIds && !chatView.hidden && !document.hidden
-    ? messages.filter((message) => message.easter_egg && !previousIds.has(message.id))
+  const newMessages = previousIds && !chatView.hidden && !document.hidden
+    ? messages.filter((message) => !previousIds.has(message.id))
     : [];
+  const arrivals = newMessages.filter((message) => message.easter_egg);
   const burstIds = new Set(arrivals.slice(-3).map((message) => message.id));
   const rows = messages.map((message) => {
     const own = message.sender_id === currentUser.id;
@@ -693,7 +694,13 @@ function renderMessages(messages, previousIds) {
   messageStream.replaceChildren(...rows);
   if (atBottom) messageStream.scrollTop = messageStream.scrollHeight;
   const premiere = arrivals.find((message) => message.easter_egg.id === "wizard-barrier") ?? arrivals.at(-1);
-  if (premiere) openEasterEgg(premiere.easter_egg);
+  if (premiere) {
+    openEasterEgg(premiere.easter_egg);
+  } else {
+    for (const message of newMessages) {
+      if (!message.easter_egg && message.rewritten !== message.original && maybeOpenWordCatchGame(message.rewritten)) break;
+    }
+  }
 }
 
 function createConversation() {
