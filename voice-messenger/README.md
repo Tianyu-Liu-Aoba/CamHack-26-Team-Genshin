@@ -64,6 +64,21 @@ The [team’s trigger list](<../CamHack 26 Out of Sync/Easter eggs.md>) runs aga
 
 Every Marketplace persona has a **Play Easter egg** preview, including uploaded voices. A new non-serious rewrite plays its full-window scene when it matches a persona-specific trigger or contains the shared phrase **plot twist**. Scenes use individual typography, stage effects and props. Move the pointer over the saved Easter egg card to trail persona glyphs or press **Replay** to see the scene again. Reduce motion shows a still scene.
 
+Included persona scenes:
+
+1. **Julius Caesar** — a campaign map and stamped triumph.
+2. **Sherlock Holmes** — a clue board resolves into the case conclusion.
+3. **Machiavelli** — a chessboard frames a calculated move.
+4. **Dracula** — bats cross a moonlit castle skyline.
+5. **Abraham Lincoln** — a speech draft appears on ruled parchment.
+6. **William Shakespeare** — theatre curtains part for a comic stage exit.
+7. **Winston Churchill** — a field report marks the next position.
+8. **Confucius** — an ink-wash tea scene settles into balance.
+9. **Donald Trump** — a gold marquee opens under bright spotlights.
+10. **Dmitri Karamazov** — two opposing portraits meet at the divide.
+11. **Beethoven** — notes rise across a moving musical staff.
+12. **Yoda** — a small ship traces an orbit through a starfield.
+
 Send **You shall not pass** with Gandalf selected to play a short full-window scene on the bridge. **Skip scene** or Escape closes it, and the **Replay** button opens it again. Gandalf’s Marketplace card also previews it. Reduce motion shows the same illustrated scene as a still.
 
 When a trigger matches, the server asks the configured rewrite model for an optional punchline in the same response. Each scene has a built-in joke if the field is absent or invalid. The server records the scene and punchline alongside the message so conversation members see the same result. A model response must explicitly mark the message as non-serious for a scene to appear, and music plays on request. Opening an existing conversation shows its stored punchlines.
