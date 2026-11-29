@@ -83,6 +83,7 @@
   let activeRedraw;
   let changingBackdrop;
   const redrawResults = new Map();
+  const redrawRetryDelay = 5000;
   const actors = new Map();
   const preparedUploads = new Map();
   const neckMeasurements = new Map();
@@ -494,7 +495,7 @@
 
   function redrawTarget() {
     const actor = ownActor();
-    if (!scene.open || scene.inert || !imageProvider || !actor?.profile_id || !actor.costume) return;
+    if (!scene.open || scene.inert || !costumePortraits || !actor?.profile_id || !actor.costume) return;
     const id = actor.profile_id;
     const slot = costumeSlot(actor.costume);
     return { id, slot, key: `${id}/${slot}` };
@@ -505,13 +506,23 @@
     const saved = target && profilePortraits.find((portrait) => portrait.profile_id === target.id
       && portrait.outfit === target.slot && portrait.expression === "neutral");
     const result = target && redrawResults.get(target.key);
-    if (target && !saved && !result && !activeRedraw && !updating) {
+    const waiting = result?.retryAt > Date.now();
+    const canRequest = !result || (result.retryAt && !waiting);
+    if (target && imageProvider && !saved && canRequest && !activeRedraw && !updating) {
       activeRedraw = target;
       void redrawCostume(target);
     }
-    const failure = target && !saved && result?.error;
+    const failure = target && imageProvider && !saved && result?.error;
     const ready = saved && saved.revision !== "removed" && result?.readyUntil > Date.now();
-    const message = scene.open && (activeRedraw?.message || failure || (ready ? "Costume portrait ready." : ""));
+    let pending = "";
+    if (target && !saved) {
+      if (!imageProvider) {
+        pending = currentUser.is_admin ? "Enable automatic redraws in Admin → Avatar drawing." : "An admin can enable automatic avatar redraws.";
+      } else if (waiting) {
+        pending = "Waiting for Codex to finish another avatar…";
+      }
+    }
+    const message = scene.open && (activeRedraw?.message || failure || pending || (ready ? "Costume portrait ready." : ""));
     redrawStatus.hidden = !message;
     if (redrawMessage.textContent !== (message || "")) redrawMessage.textContent = message || "";
     redrawRetry.hidden = !failure || Boolean(activeRedraw);
@@ -540,7 +551,14 @@
       window.setTimeout(syncRedraw, 6000);
       await refreshCast();
     } catch (error) {
-      redrawResults.set(target.key, { error: error.status === 429 ? "Codex is busy." : "Costume redraw failed." });
+      if (error.status === 429) {
+        const delay = redrawRetryDelay + Math.random() * 1000;
+        redrawResults.set(target.key, { retryAt: Date.now() + delay });
+        window.setTimeout(syncRedraw, delay);
+      } else {
+        const message = error.status === 502 ? "Codex couldn’t finish this redraw." : error.message;
+        redrawResults.set(target.key, { error: message || "Costume redraw failed." });
+      }
     } finally {
       finishProgress?.();
       activeRedraw = undefined;
