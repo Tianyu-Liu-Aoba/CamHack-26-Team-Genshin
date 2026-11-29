@@ -189,12 +189,29 @@ impl Codex {
     }
 
     async fn start_thread(&mut self, workspace: &Workspace) -> io::Result<String> {
+        let catalog = self
+            .request(5, "model/list", json!({"includeHidden":false}))
+            .await?;
+        let models = catalog["data"].as_array().ok_or_else(protocol_error)?;
+        let model = models
+            .iter()
+            .filter_map(|entry| {
+                let model = entry["model"].as_str()?;
+                let modes = entry["inputModalities"].as_array()?;
+                modes
+                    .iter()
+                    .any(|mode| mode == "image")
+                    .then_some((model, entry["isDefault"] == true))
+            })
+            .max_by_key(|(_, is_default)| *is_default)
+            .map(|(model, _)| model)
+            .ok_or_else(protocol_error)?;
         let response = self
             .request(
                 3,
                 "thread/start",
                 json!({
-                    "ephemeral":true, "cwd":workspace.0,
+                    "ephemeral":true, "cwd":workspace.0, "model":model,
                     "approvalPolicy":"never", "permissions":"parlour-avatar",
                     "modelProvider":"openai", "serviceName":"parlour_avatar"
                 }),
