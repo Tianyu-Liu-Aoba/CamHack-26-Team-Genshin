@@ -14,31 +14,33 @@
 
 ## Playable scenes
 
-Every voice has a preview in the Marketplace. A non-serious rewrite shows an Easter egg when it matches a persona trigger or contains the deliberate phrase **plot twist**. Socrates pops a question balloon, Oscar Wilde flips a hat, Yoda bounces a pebble, Regency wit tips a teapot, and Renaissance player drops a curtain. Other uploaded voices can open the prop box.
+Every voice has a preview in the Marketplace. A non-serious rewrite shows an Easter egg when it matches a persona trigger or contains the deliberate phrase **plot twist**. The common phrase works with any selected voice, including uploaded personas. Marketplace previews can also be played directly, without a text trigger.
 
 The backend asks the rewrite model for an optional short punchline and stores the line with the scene ID. A newly received match in the open conversation plays the scene. **Replay** opens it from chat history. **Skip scene** and Escape dismiss it. Reduce motion shows a still with the punchline and scene controls.
 
-| Persona | Scene |
-| --- | --- |
-| Abraham Lincoln | A printed broadside unfolds |
-| Beethoven | Four notes land on a slanted musical staff with an optional motif |
-| Confucian | Two characters bloom from an ink wash |
-| Dmitri Karamazov | Two opposing lines collide across a split composition |
-| Dracula | A crescent rises into the midnight title |
-| Gandalf | An illustrated bridge confrontation, or a ring of runes for the wizard’s arrival |
-| Jane Austen | An ivory letter unfolds in italic type |
-| Julius Caesar | Three Roman words stamp into place |
-| Machiavelli | Chess pieces land on a receding board |
-| Oscar Wilde | Gilt rays open around a framed Art Deco title |
-| Regency wit | A rose porcelain saucer turns into view |
-| Renaissance player | A printed theatre playbill unfolds |
-| Sherlock Holmes | A green terminal types the case log |
-| Socrates | A question balloon rises behind the title |
-| Donald Trump | A lamp-bordered marquee stamps in the headline |
-| William Shakespeare | Velvet curtains open onto a tomato gag |
-| Winston Churchill | An amber dispatch is typed line by line |
-| Yoda | A pebble orbits a starfield |
-| Other uploads | A halftone comic-book burst opens the prop box |
+| Persona | Scene | Message trigger |
+| --- | --- | --- |
+| Abraham Lincoln | A printed broadside unfolds | “long time” |
+| Beethoven | Four notes land on a slanted musical staff with an optional motif | “music,” “symphony,” “concert,” or “piano” |
+| Confucian | Two characters bloom from an ink wash | “thank you” |
+| Dmitri Karamazov | Two opposing lines collide across a split composition | Contradictory claims such as “I love” and “I hate,” or “is true” and “is false” |
+| Dracula | A crescent rises into the midnight title | Any message sent 00:00–00:59 UTC |
+| Gandalf | An illustrated bridge confrontation, or a ring of runes for the wizard’s arrival | “You shall not pass”; after an hour without messages in a conversation with prior activity, a new message triggers the arrival |
+| Jane Austen | An ivory letter unfolds in italic type | “dating,” “proposal,” or “marriage” |
+| Julius Caesar | Three Roman words stamp into place | “I came, I saw, I conquered” or “veni vidi vici” |
+| Machiavelli | Chess pieces land on a receding board | A help request or direct praise, such as “you’re brilliant” |
+| Oscar Wilde | Gilt rays open around a framed Art Deco title | “fashion” or “witty” |
+| Regency wit | A rose porcelain saucer turns into view | “tea” |
+| Renaissance player | A printed theatre playbill unfolds | “curtain” |
+| Sherlock Holmes | A green terminal types the case log | Case: “221B,” “elementary,” or “Watson”; deduction: “watched,” “missing,” or “can’t explain” |
+| Socrates | A question balloon rises behind the title | “question” |
+| Donald Trump | A lamp-bordered marquee stamps in the headline | Positive: “good,” “great,” “excellent,” or “best”; negative: “bad,” “terrible,” “awful,” or “disaster” |
+| William Shakespeare | Velvet curtains open onto a tomato gag | “goodbye,” “farewell,” or “leave” |
+| Winston Churchill | An amber dispatch is typed line by line | Unnegated persistence: “keep going,” “persist,” “try,” “effort,” or “continue” |
+| Yoda | A pebble orbits a starfield | “patience” |
+| Other uploads | A halftone comic-book burst opens the prop box | “plot twist” |
+
+Persona triggers are checked against the original message and only play for a non-serious rewrite. The Dracula time window is UTC; negated Churchill persistence phrases and negated Trump sentiment do not trigger.
 
 The repeated-letter and staggered word treatments draw on kinetic typography experiments. The case file and dispatch use CSS stepped typing. The layouts, scripts, and artwork were built for Parlour. [Codrops Repetitive Typography](https://github.com/codrops/RepetitiveTypography/) · [MDN stepped easing](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/easing-function/steps)
 
