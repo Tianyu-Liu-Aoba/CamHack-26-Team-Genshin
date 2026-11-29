@@ -87,7 +87,7 @@
   overflow-wrap: anywhere;
   animation: signature-caption calc(420ms * var(--scene-motion)) ease-out calc(860ms * var(--scene-motion)) both;
 }
-.signature-action, .signature-skip {
+.signature-action, .signature-skip, .signature-sound {
   min-height: 44px;
   padding: 7px 15px;
   border: 1px solid var(--scene-accent);
@@ -96,18 +96,234 @@
   color: var(--scene-text);
   font-weight: 650;
 }
-.signature-action:hover, .signature-skip:hover {
+.signature-action:hover, .signature-skip:hover, .signature-sound:hover {
   background: color-mix(in srgb, var(--scene-panel) 83%, var(--scene-accent));
 }
-.signature-skip {
+.signature-controls {
   position: absolute;
   z-index: 2;
   top: max(14px, env(safe-area-inset-top));
   right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
+.signature-skip { position: static; }
 .signature-cutscene :focus-visible { outline-color: var(--scene-accent); }
 .signature-content .egg-particles { --egg-accent: var(--scene-accent); }
 
+.word-catch-game {
+  --catch-ink: #292739;
+  --catch-paper: #fffdfa;
+  --catch-accent: #78569d;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  background: #f4efe7;
+  color: var(--catch-ink);
+}
+.word-catch-game::backdrop { background: #10101bcf; }
+.word-catch-view {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(210px, 1fr) auto auto auto;
+  gap: 10px;
+  width: min(100%, 900px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 36px);
+}
+.word-catch-view h2 { margin: 0; font: 700 clamp(1.7rem, 5vw, 3rem)/1.1 var(--classical-font); }
+.word-catch-instructions, .word-catch-status { margin: 0; }
+.word-catch-status { color: #463572; font-weight: 650; font-variant-numeric: tabular-nums; }
+.word-catch-field {
+  position: relative;
+  min-height: 250px;
+  overflow: hidden;
+  border: 1px solid #d5c9db;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 18% 28%, #eee7f8 0 2px, transparent 3px),
+    radial-gradient(circle at 75% 64%, #eee7f8 0 2px, transparent 3px),
+    linear-gradient(135deg, #fffdfa, #f8f0f5);
+  box-shadow: inset 0 0 30px #78569d12;
+}
+.word-catch-token {
+  position: absolute;
+  z-index: 1;
+  max-width: calc(100% - 8px);
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid #d8cce1;
+  border-radius: 999px;
+  background: var(--catch-paper);
+  color: var(--catch-ink);
+  box-shadow: 0 4px 12px #29273920;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: left 1800ms ease-in-out, top 1800ms ease-in-out, box-shadow 150ms ease;
+}
+.word-catch-token:hover { box-shadow: 0 7px 18px #29273935; }
+.word-catch-token[data-dragging] { z-index: 2; cursor: grabbing; transition: none; }
+.word-catch-token:disabled { display: none; }
+.word-catch-line-label { margin-top: 2px; }
+.word-catch-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 7px;
+  min-height: 64px;
+  padding: 10px;
+  border: 2px dashed #aa94b9;
+  border-radius: 16px;
+  background: #fffdfa99;
+}
+.word-catch-caught { padding: 4px 8px; border-radius: 8px; background: #eee7f8; color: #463572; }
+.word-catch-reveal { padding: 12px 15px; border-radius: 14px; background: #463572; color: #fff; }
+.word-catch-reveal h3, .word-catch-reveal p { margin: 0; }
+.word-catch-reveal p { margin-top: 5px; font-family: var(--classical-font); font-size: 1.15rem; overflow-wrap: anywhere; }
+.word-catch-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.word-catch-action {
+  min-height: 44px;
+  padding: 7px 15px;
+  border: 1px solid #78569d;
+  border-radius: 999px;
+  background: #fffdfa;
+  color: #463572;
+  font-weight: 650;
+}
+.word-catch-action:hover { background: #eee7f8; }
+@media (prefers-reduced-motion: reduce) {
+  .word-catch-token { transition: none; }
+}
+
+/* Original CSS tableaux give each requested persona a small scene of its own. */
+[data-scene="caesar"] .signature-view::before,
+[data-scene="holmes"] .signature-view::before,
+[data-scene="machiavelli"] .signature-view::before,
+[data-scene="dracula"] .signature-view::before,
+[data-scene="lincoln"] .signature-view::before,
+[data-scene="churchill"] .signature-view::before,
+[data-scene="confucian"] .signature-view::before,
+[data-scene="trump"] .signature-view::before,
+[data-scene="dmitri"] .signature-view::before,
+[data-scene="yoda"] .signature-view::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+}
+[data-scene="caesar"] .signature-view::before {
+  opacity: .46;
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 0 23%, #f7d27a55 23.3% 23.6%, transparent 24%),
+    linear-gradient(28deg, transparent 49.4%, #ffd783aa 49.7% 50%, transparent 50.3%),
+    radial-gradient(circle at 50% 50%, #f7d27a 0 5px, transparent 6px),
+    repeating-radial-gradient(ellipse at 50% 50%, transparent 0 54px, #f8d98b22 56px 57px, transparent 59px 92px);
+  mask-image: radial-gradient(ellipse, #000 0 38%, transparent 72%);
+  animation: scene-map calc(2.2s * var(--scene-motion)) ease-out both;
+}
+[data-scene="holmes"] .signature-view::before {
+  opacity: .48;
+  background:
+    linear-gradient(28deg, transparent 49.5%, #e5535a 49.8% 50%, transparent 50.3%),
+    linear-gradient(150deg, transparent 49.4%, #e5535a 49.8% 50%, transparent 50.4%),
+    linear-gradient(#e1c98b 0 0) 16% 25% / 10% 12% no-repeat,
+    linear-gradient(#e1c98b 0 0) 76% 34% / 12% 13% no-repeat,
+    linear-gradient(#e1c98b 0 0) 28% 72% / 11% 12% no-repeat;
+  mask-image: radial-gradient(ellipse, #000 0 48%, transparent 78%);
+  animation: scene-evidence calc(1.5s * var(--scene-motion)) ease-out both;
+}
+[data-scene="machiavelli"] .signature-view::before {
+  opacity: .36;
+  background:
+    radial-gradient(ellipse at 50% 73%, #e2cc8e 0 3px, transparent 4px),
+    linear-gradient(125deg, transparent 49.6%, #e2cc8e 49.8% 50%, transparent 50.3%),
+    radial-gradient(ellipse at 50% 73%, transparent 0 18%, #e2cc8e77 18.2% 18.5%, transparent 18.8%);
+  mask-image: linear-gradient(transparent, #000 40% 85%, transparent);
+  animation: scene-strategy calc(2.2s * var(--scene-motion)) ease-out both;
+}
+[data-scene="dracula"] .signature-view {
+  background:
+    linear-gradient(0deg, #090611 0 20%, transparent 54%),
+    linear-gradient(90deg, transparent 0 13%, #130b1b 13% 17%, transparent 17% 23%, #130b1b 23% 29%, transparent 29% 71%, #130b1b 71% 76%, transparent 76% 84%, #130b1b 84% 90%, transparent 90%),
+    radial-gradient(ellipse at 53% 48%, var(--scene-glow), transparent 68%);
+}
+[data-scene="dracula"] .signature-view::before {
+  opacity: .25;
+  background: linear-gradient(0deg, #08050d 0 23%, transparent 23%),
+    repeating-linear-gradient(90deg, transparent 0 7%, #05040a 7.2% 8%, transparent 8.2% 15%);
+  clip-path: polygon(0 53%, 10% 53%, 10% 38%, 18% 38%, 18% 50%, 28% 50%, 28% 32%, 34% 32%, 34% 48%, 44% 48%, 44% 39%, 53% 39%, 53% 49%, 65% 49%, 65% 29%, 71% 29%, 71% 45%, 82% 45%, 82% 35%, 90% 35%, 90% 51%, 100% 51%, 100% 100%, 0 100%);
+}
+[data-scene="dracula"] .signature-decor span {
+  top: 24%;
+  left: 18%;
+  font-size: clamp(1.3rem, 5vmin, 3.2rem);
+  animation: scene-bat calc(2.4s * var(--scene-motion)) ease-in-out both;
+}
+[data-scene="dracula"] .signature-decor span:nth-child(2) { top: 31%; left: 70%; animation-delay: calc(200ms * var(--scene-motion)); }
+[data-scene="dracula"] .signature-decor span:nth-child(3) { top: 48%; left: 79%; animation-delay: calc(380ms * var(--scene-motion)); }
+[data-scene="lincoln"] .signature-view::before {
+  opacity: .32;
+  background:
+    linear-gradient(115deg, transparent 49.5%, #69311d 49.8% 50.3%, transparent 50.6%) 76% 43% / 12% 70% no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 24px, #69311d40 25px 26px) center / min(46rem, 76vw) 64% no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 25% 80%, transparent);
+  animation: scene-manuscript calc(1.5s * var(--scene-motion)) ease-out both;
+}
+[data-scene="churchill"] .signature-view::before {
+  opacity: .26;
+  background:
+    radial-gradient(circle at 72% 35%, #ffd484 0 5px, transparent 6px),
+    linear-gradient(145deg, transparent 49.7%, #ffd484 49.8% 50.1%, transparent 50.3%),
+    linear-gradient(35deg, transparent 49.7%, #ffd484 49.8% 50.1%, transparent 50.3%),
+    linear-gradient(#ffd484 0 0) 69% 35% / 2px 38% no-repeat;
+  mask-image: radial-gradient(ellipse, #000, transparent 76%);
+  animation: scene-dispatch calc(1.7s * var(--scene-motion)) ease-out both;
+}
+[data-scene="confucian"] .signature-view::before {
+  opacity: .55;
+  background:
+    radial-gradient(ellipse at 50% 65%, transparent 0 10%, #33654e 10.3% 11%, transparent 11.4%),
+    radial-gradient(ellipse at 50% 54%, #33654e 0 9%, transparent 9.5%),
+    linear-gradient(90deg, transparent 49.6%, #33654e 49.7% 50.3%, transparent 50.4%) 50% 53% / 23% 7% no-repeat;
+  mask-image: radial-gradient(ellipse, #000 0 35%, transparent 67%);
+  animation: scene-tea calc(1.8s * var(--scene-motion)) ease-out both;
+}
+[data-scene="trump"] .signature-view::before {
+  opacity: .38;
+  background:
+    conic-gradient(from 220deg at 20% 0%, transparent 0 34deg, #ffe09055 35deg 46deg, transparent 47deg 360deg),
+    conic-gradient(from 100deg at 80% 0%, transparent 0 34deg, #ffe09055 35deg 46deg, transparent 47deg 360deg),
+    radial-gradient(circle at 50% 12%, #ffe090 0 4px, transparent 5px);
+  animation: scene-spotlight calc(2s * var(--scene-motion)) ease-out both;
+}
+[data-scene="dmitri"] .signature-view::before {
+  opacity: .26;
+  background:
+    radial-gradient(ellipse at 22% 43%, #a8d7f0 0 4%, transparent 4.5%),
+    radial-gradient(ellipse at 78% 43%, #f2a88f 0 4%, transparent 4.5%),
+    radial-gradient(ellipse at 22% 67%, #a8d7f0 0 10%, transparent 10.5%),
+    radial-gradient(ellipse at 78% 67%, #f2a88f 0 10%, transparent 10.5%);
+  animation: scene-double calc(1.2s * var(--scene-motion)) ease-out both;
+}
+[data-scene="yoda"] .signature-view::before {
+  opacity: .38;
+  background:
+    linear-gradient(110deg, transparent 49.7%, #aaf3bf 49.8% 50.1%, transparent 50.3%) 50% 30% / 50% 48% no-repeat,
+    radial-gradient(ellipse at 50% 30%, #aaf3bf 0 5px, transparent 6px),
+    radial-gradient(ellipse at 50% 30%, transparent 0 24%, #aaf3bf77 24.3% 24.6%, transparent 24.9%);
+  animation: scene-orbit calc(3.8s * var(--scene-motion)) linear both;
+}
 /* Roman inscription and magical title cards */
 [data-scene="caesar"] {
   --scene-bg: #29130e;
@@ -189,6 +405,8 @@
   animation: signature-type calc(340ms * var(--scene-motion)) steps(var(--line-steps), end)
     calc(250ms * var(--line-index) * var(--scene-motion)) both;
 }
+[data-scene="holmes"] .signature-terminal { border-color: #e5535a; }
+[data-scene="holmes"] .signature-terminal samp:last-child { color: #b6f2c4; }
 
 /* Letters, broadside and playbill */
 [data-layout="letter"], [data-layout="playbill"], [data-layout="porcelain"], [data-layout="ink"] {
@@ -346,17 +564,68 @@
   border-radius: 50%;
   transform: rotate(-17deg);
 }
-[data-layout="orbit"] .signature-decor::after {
+[data-layout="orbit"] .signature-orbit-scene {
   position: absolute;
-  top: 48%;
-  left: 50%;
-  width: 18px;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.signature-orbit-planet, .signature-orbit-ship, .signature-orbit-impact {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.signature-orbit-planet {
+  top: 43%;
+  left: 78%;
+  width: clamp(64px, 12vmin, 140px);
   aspect-ratio: 1;
+  background:
+    radial-gradient(ellipse at 30% 28%, #e0ffe8 0 3%, transparent 4%),
+    radial-gradient(ellipse at 38% 36%, #92dba8 0 9%, transparent 10%),
+    radial-gradient(ellipse at 68% 64%, #437c83 0 12%, transparent 13%),
+    radial-gradient(circle at 35% 30%, #b8efca, #4b8c89 62%, #1b3c58);
+  box-shadow: 0 0 38px #91fac05c, inset -12px -10px 24px #07111b99;
+}
+.signature-orbit-ship {
+  top: 72%;
+  left: 14%;
+  width: clamp(26px, 4.4vmin, 50px);
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: linear-gradient(160deg, #f8fff8, #aaf3bf 58%, #61a8c0);
+  clip-path: polygon(50% 0, 76% 34%, 100% 100%, 50% 80%, 0 100%, 24% 34%);
+  filter: drop-shadow(0 0 8px #aaf3bf);
+}
+.signature-orbit-ship[data-collided] {
+  filter: drop-shadow(0 0 12px #fff1a8);
+}
+.signature-orbit-impact {
+  top: 50%;
+  left: 50%;
+  width: clamp(34px, 8vmin, 88px);
+  aspect-ratio: 1;
+  opacity: 0;
+  background: radial-gradient(circle, #fff 0 7%, #c9ffe1 8% 18%, #aaf3bf55 20% 35%, transparent 68%);
+}
+.signature-orbit-impact::before, .signature-orbit-impact::after {
+  position: absolute;
+  inset: 0;
   content: "";
   border-radius: 50%;
-  background: var(--scene-accent);
-  box-shadow: 0 0 22px #a8ffd48f;
-  animation: signature-pebble calc(4s * var(--scene-motion)) ease-out both;
+}
+.signature-orbit-impact::before {
+  border: 2px solid #e4ffef;
+  box-shadow: 0 0 18px #aaf3bf;
+}
+.signature-orbit-impact::after {
+  background: conic-gradient(from 0deg, transparent 0 8%, #d9ffea 9% 12%, transparent 13% 25%, #d9ffea 26% 29%, transparent 30% 42%, #d9ffea 43% 46%, transparent 47% 60%, #d9ffea 61% 64%, transparent 65% 78%, #d9ffea 79% 82%, transparent 83%);
+  mask-image: radial-gradient(circle, transparent 0 24%, #000 29% 42%, transparent 50%);
+}
+.signature-orbit-impact[data-active] {
+  animation: orbit-impact calc(620ms * var(--scene-motion)) ease-out both;
 }
 
 /* Gilt frame, porcelain, and the comic prop box */
@@ -427,11 +696,26 @@
 @keyframes signature-curtain { to { transform: translateX(calc(80% * var(--curtain-direction, -1))); } }
 @keyframes signature-ink { from { opacity: 0; transform: scale(.83); } }
 @keyframes signature-balloon { from { transform: translateY(18vh) scale(.35); opacity: 0; } 65% { transform: scale(1.06); } }
-@keyframes signature-pebble {
-  from { transform: rotate(-110deg) translateX(30vmin); opacity: 0; }
-  to { transform: rotate(252deg) translateX(27vmin); }
-}
 @keyframes signature-plate { from { transform: rotate(-22deg) scale(.7); opacity: 0; } }
+@keyframes scene-map { from { transform: scale(.72) rotate(-8deg); opacity: 0; } }
+@keyframes scene-evidence { from { transform: scale(.82); opacity: 0; } }
+@keyframes scene-strategy { from { transform: translateY(12vh); opacity: 0; } }
+@keyframes scene-bat {
+  from { transform: translate(-14vw, 8vh) scale(.45); opacity: 0; }
+  65% { transform: translate(3vw, -2vh) scale(1.1); }
+  to { transform: translate(0); }
+}
+@keyframes scene-manuscript { from { transform: translateY(5vh); opacity: 0; } }
+@keyframes scene-tea { from { transform: translateY(-12px) scale(.8); opacity: 0; } }
+@keyframes scene-spotlight { from { opacity: 0; } }
+@keyframes scene-double { from { transform: scaleX(.55); opacity: 0; } }
+@keyframes scene-orbit { to { transform: rotate(360deg); } }
+@keyframes scene-dispatch { from { transform: scale(.88); opacity: 0; } }
+@keyframes orbit-impact {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.2); }
+  24% { opacity: 1; }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+}
 
 :root.reduce-motion .signature-cutscene { --scene-motion: 0; }
 @media (prefers-reduced-motion: reduce) { .signature-cutscene { --scene-motion: 0; } }

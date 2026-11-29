@@ -6,17 +6,17 @@
     <meta name="theme-color" content="#f4efe7" />
     <title>Parlour</title>
     <link rel="stylesheet" href="/styles.css?v=page-motion" />
-    <link rel="stylesheet" href="/workspace.css?v=session-persona" />
+    <link rel="stylesheet" href="/workspace.css?v=sound-volume" />
     <link rel="stylesheet" href="/color-profiles.css" />
-    <link rel="stylesheet" href="/cutscenes.css" />
+    <link rel="stylesheet" href="/cutscenes.css?v=word-catch-slow" />
     <script src="/common.js" defer></script>
     <script src="/color-profiles.js" defer></script>
-    <script src="/preferences.js?v=playable-eggs" defer></script>
+    <script src="/preferences.js?v=sound-volume" defer></script>
     <script src="/persona-import.js" defer></script>
-    <script src="/cutscenes.js" defer></script>
-    <script src="/easter-eggs.js?v=signature-scenes" defer></script>
+    <script src="/cutscenes.js?v=sound-volume" defer></script>
+    <script src="/easter-eggs.js?v=word-catch-rewrite" defer></script>
     <script src="/chat-menu.js" defer></script>
-    <script src="/app.js?v=session-persona" defer></script>
+    <script src="/app.js?v=word-catch-rewrite" defer></script>
   </head>
   <body>
     <main class="session-startup" id="session-startup" aria-busy="true"></main>
@@ -159,6 +159,14 @@
               <select id="text-size-setting"><option value="small">Small</option><option value="default">Default</option><option value="large">Large</option></select>
             </label>
             <label class="settings-row">Reduce motion <input id="motion-setting" type="checkbox" /></label>
+            <label class="settings-row">Cutscene sound effects <input id="sound-effects-setting" type="checkbox" /></label>
+            <label class="settings-row sound-volume-row" for="sound-volume-setting">
+              <span>Sound volume</span>
+              <span class="sound-volume-control">
+                <input id="sound-volume-setting" type="range" min="0" max="150" step="1" />
+                <output id="sound-volume-value" for="sound-volume-setting">100%</output>
+              </span>
+            </label>
             <div id="color-profile-settings"></div>
           </section>
           <section class="settings-group" aria-labelledby="shortcuts-title">

@@ -14,11 +14,25 @@ function defaultPreferences() {
     theme: "system",
     textSize: "default",
     reduceMotion: false,
+    soundEffects: true,
+    soundVolume: 100,
     send: "enter",
     chatBackgrounds: {},
     chatOrganization: {},
     keys: Object.fromEntries(Object.entries(shortcuts).map(([id, binding]) => [id, binding.key])),
   };
+}
+
+function setCutsceneSoundPreference(enabled) {
+  const soundEffects = Boolean(enabled);
+  if (soundEffects && !setCutsceneSoundEnabled(true, true)) {
+    preferences.soundEffects = false;
+    renderSettings();
+    return;
+  }
+  preferences.soundEffects = soundEffects;
+  savePreferences();
+  renderSettings();
 }
 
 function readPreferences(value) {
@@ -28,6 +42,10 @@ function readPreferences(value) {
     if (saved) {
       const keys = { ...preferences.keys, ...saved.keys };
       preferences = { ...preferences, ...saved, keys };
+      if (typeof saved.soundEffects !== "boolean") preferences.soundEffects = true;
+      preferences.soundVolume = Number.isFinite(saved.soundVolume)
+        ? Math.min(150, Math.max(0, Math.round(saved.soundVolume)))
+        : 100;
     }
   } catch {
     // Use defaults if the saved preferences are invalid.
@@ -52,6 +70,8 @@ function applyPreferences() {
     : preferences.theme;
   root.dataset.textSize = preferences.textSize;
   root.classList.toggle("reduce-motion", preferences.reduceMotion);
+  setCutsceneSoundEnabled(preferences.soundEffects);
+  setCutsceneSoundVolume(preferences.soundVolume);
   applyColorProfile();
 }
 
@@ -66,6 +86,9 @@ function renderSettings() {
   document.querySelector("#theme-setting").value = preferences.theme;
   document.querySelector("#text-size-setting").value = preferences.textSize;
   document.querySelector("#motion-setting").checked = preferences.reduceMotion;
+  document.querySelector("#sound-effects-setting").checked = preferences.soundEffects;
+  document.querySelector("#sound-volume-setting").value = preferences.soundVolume;
+  document.querySelector("#sound-volume-value").value = preferences.soundVolume + "%";
   document.querySelector("#send-setting").value = preferences.send;
   const list = document.querySelector("#keybind-settings");
   list.replaceChildren();
@@ -152,9 +175,18 @@ for (const [selector, name] of [
     savePreferences();
   });
 }
+settingsPage?.querySelector("#sound-effects-setting").addEventListener("change", (event) => {
+  setCutsceneSoundPreference(event.target.checked);
+});
+settingsPage?.querySelector("#sound-volume-setting").addEventListener("input", (event) => {
+  preferences.soundVolume = Number(event.target.value);
+  document.querySelector("#sound-volume-value").value = preferences.soundVolume + "%";
+  savePreferences();
+});
 settingsPage?.querySelector("#reset-preferences").addEventListener("click", () => {
   preferences = defaultPreferences();
   resetColorProfile();
+  if (preferences.soundEffects) setCutsceneSoundEnabled(true, true);
   savePreferences();
   renderSettings();
 });
