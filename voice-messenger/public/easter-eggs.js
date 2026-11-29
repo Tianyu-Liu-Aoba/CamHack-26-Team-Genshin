@@ -102,7 +102,7 @@ function openEasterEgg(egg) {
 function maybeOpenWordCatchGame(rewritten) {
   const words = rewritten.match(/\S+/gu) ?? [];
   if (words.length < 6 || words.length > 7 || document.querySelector("dialog[open]")) return false;
-  if (Math.random() >= .15) return false;
+  if (Math.random() >= .05) return false;
   return showWordCatchGame(words);
 }
 
