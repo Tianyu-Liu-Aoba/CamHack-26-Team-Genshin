@@ -1,5 +1,8 @@
 const appFrame = document.querySelector("#app-frame");
 const authScreen = document.querySelector("#auth-screen");
+const startupScreen = document.querySelector("#session-startup") ?? document.createElement("main");
+const sessionStatus = document.createElement("p");
+const retrySession = document.createElement("button");
 const authForm = document.querySelector("#auth-form");
 const conversationList = document.querySelector("#conversation-list");
 const messageStream = document.querySelector("#message-stream");
@@ -207,6 +210,7 @@ async function enterApp(user) {
   document.querySelector("#admin-link").hidden = !user.is_admin;
   loadPreferences(user.id);
   setPage(currentRoute, { push: false });
+  startupScreen.hidden = true;
   authScreen.hidden = true;
   appFrame.hidden = false;
   try {
@@ -649,11 +653,21 @@ function renderMessages(messages, previousIds) {
     const original = document.createElement("div");
     original.className = "original-message";
     original.id = "original-" + message.id;
+    const heading = document.createElement("div");
+    heading.className = "original-message-heading";
     const label = document.createElement("strong");
     label.textContent = "Original";
+    heading.append(label);
+    if (message.persona_name) {
+      const persona = document.createElement("span");
+      persona.className = "original-persona";
+      persona.textContent = message.persona_name;
+      persona.title = "Persona used for the rewrite";
+      heading.append(persona);
+    }
     const text = document.createElement("p");
     text.textContent = message.original;
-    original.append(label, text);
+    original.append(heading, text);
     bubble.setAttribute("aria-controls", original.id);
     const setOriginalVisibility = (open) => {
       original.hidden = !open;
@@ -783,8 +797,38 @@ writer.addEventListener("keydown", (event) => {
 
 window.setInterval(() => { if (activeConversation) loadMessages(); }, 1800);
 
-api("/session").then(({ user }) => {
-  if (user) return enterApp(user);
-}).catch((error) => {
-  document.querySelector("#auth-error").textContent = error.message;
-});
+async function checkSession() {
+  startupScreen.setAttribute("aria-busy", "true");
+  retrySession.hidden = true;
+  sessionStatus.textContent = "Loading Parlour…";
+  try {
+    const { user } = await api("/session", { cache: "no-store" });
+    if (user) {
+      await enterApp(user);
+    } else {
+      startupScreen.hidden = true;
+      authScreen.hidden = false;
+    }
+  } catch {
+    sessionStatus.textContent = "Could not check your session.";
+    retrySession.hidden = false;
+  } finally {
+    startupScreen.setAttribute("aria-busy", "false");
+  }
+}
+
+authScreen.hidden = true;
+// An already running server can still serve the previous HTML with updated assets.
+if (!startupScreen.isConnected) {
+  startupScreen.id = "session-startup";
+  startupScreen.className = "session-startup";
+  authScreen.before(startupScreen);
+}
+sessionStatus.setAttribute("role", "status");
+retrySession.type = "button";
+retrySession.className = "outline-button";
+retrySession.id = "retry-session";
+retrySession.textContent = "Retry";
+retrySession.addEventListener("click", checkSession);
+startupScreen.append(sessionStatus, retrySession);
+checkSession();

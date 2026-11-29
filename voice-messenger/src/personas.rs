@@ -156,6 +156,22 @@ pub async fn initialize(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             .execute(&mut *tx)
             .await?;
     }
+    let migrate =
+        sqlx::query("INSERT OR IGNORE INTO app_migrations(name) VALUES('message-persona-name-v1')")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if migrate == 1 {
+        sqlx::query("ALTER TABLE messages ADD COLUMN persona_name TEXT")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE messages SET persona_name=(SELECT name FROM personas WHERE id=messages.persona_id)
+             WHERE persona_id IS NOT NULL",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await
 }
 

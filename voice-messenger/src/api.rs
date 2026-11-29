@@ -485,10 +485,14 @@ fn signed_in_response(user: PublicUser, cookie: HeaderValue) -> Response {
     ([(SET_COOKIE, cookie)], Json(json!({"user": user}))).into_response()
 }
 
-async fn session(State(state): State<AppState>, headers: HeaderMap) -> Json<Value> {
+async fn session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     match signed_in_user(&state, &headers).await {
-        Ok(user) => Json(json!({"user": PublicUser::from(user)})),
-        Err(_) => Json(json!({"user": null})),
+        Ok(user) => Ok(Json(json!({"user": PublicUser::from(user)}))),
+        Err(ApiError(StatusCode::UNAUTHORIZED, _)) => Ok(Json(json!({"user": null}))),
+        Err(error) => Err(error),
     }
 }
 
@@ -829,15 +833,15 @@ async fn list_messages(
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     ensure_member(&state, &id, &user.id).await?;
-    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64,String,Option<String>,Option<String>,Option<String>)>(
+    let rows = sqlx::query_as::<_, (String,String,String,String,String,i64,String,Option<String>,Option<String>,Option<String>,Option<String>)>(
         "SELECT m.id,m.sender_id,u.username,m.original_text,m.rewritten_text,m.created_at,m.typography,
-            m.easter_egg,m.persona_appearance,m.easter_egg_joke
+            m.easter_egg,m.persona_appearance,m.easter_egg_joke,m.persona_name
          FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at,m.id")
         .bind(id).fetch_all(&state.db).await.map_err(ApiError::internal)?;
     Ok(Json(
-        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at,typography,egg,appearance,joke)| json!({
+        json!({"messages":rows.into_iter().map(|(id,sender_id,username,original,rewritten,created_at,typography,egg,appearance,joke,persona_name)| json!({
             "id":id,"sender_id":sender_id,"username":username,"original":original,"rewritten":rewritten,
-            "created_at":created_at,"typography":typography,"appearance":appearance,
+            "created_at":created_at,"typography":typography,"appearance":appearance,"persona_name":persona_name,
             "easter_egg":easter_eggs::played(egg.as_deref(), joke.as_deref())
         })).collect::<Vec<_>>()}),
     ))
@@ -1091,8 +1095,9 @@ async fn send_message(
     let joke = egg.and(rewrite.joke.as_deref());
     let written_egg = sqlx::query_scalar::<_, Option<String>>(
         "INSERT INTO messages(id,conversation_id,sender_id,persona_id,original_text,rewritten_text,
-             created_at,typography,persona_appearance,easter_egg,easter_egg_joke)
-         SELECT ?,?,?,?,?,?,?,?,?,effect.id,CASE WHEN effect.id IS NOT NULL THEN ? END
+             created_at,typography,persona_appearance,persona_name,easter_egg,easter_egg_joke)
+         SELECT ?,?,?,(SELECT id FROM personas WHERE id=?),?,?,?,?,?,?,effect.id,
+             CASE WHEN effect.id IS NOT NULL THEN ? END
          FROM (SELECT CASE WHEN ?='wizard-arrival' AND COALESCE(
              (SELECT MAX(created_at) FROM messages WHERE conversation_id=?), ?) > ?
              THEN NULL ELSE ? END AS id) AS effect
@@ -1107,6 +1112,7 @@ async fn send_message(
     .bind(timestamp)
     .bind(&persona.typography)
     .bind(appearance)
+    .bind(&persona.name)
     .bind(joke)
     .bind(egg)
     .bind(&conversation_id)
@@ -1118,7 +1124,7 @@ async fn send_message(
     .map_err(ApiError::internal)?;
     Ok(Json(json!({"message":{
             "id":id,"sender_id":user.id,"username":user.username,"original":original,"rewritten":rewrite.text,
-            "created_at":timestamp,"typography":persona.typography,"appearance":appearance,
+            "created_at":timestamp,"typography":persona.typography,"appearance":appearance,"persona_name":persona.name,
             "easter_egg":easter_eggs::played(written_egg.as_deref(), joke)
         },"usage":{"input_tokens":input_tokens,"output_tokens":output_tokens,"estimated_cost":cost}})))
 }

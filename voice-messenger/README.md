@@ -24,11 +24,13 @@ Run one Parlour server at a time. If port 3000 is already in use, open the runni
 
 Initial setup is only available on the server computer. If your database already has an administrator, use that account at `/admin/sign-in`. The server checks the admin role before serving the console or handling an admin request. Normal sign-up creates regular accounts.
 
+The chat app checks your session before showing sign-in. If the check fails, choose **Retry** to check again.
+
 To add another administrator, open **Accounts → Create admin account** in the admin console and set their username and password. The new administrator can sign in at `/admin/sign-in`, and the administrator who created the account stays signed in.
 
 ## Chat layout
 
-**Chats** in the navigation rail toggles the conversation list. The info button in the top right toggles **Conversation details**. Desktop sidebar preferences are saved in the browser. On smaller screens, press Escape or tap outside a chat drawer to close it. Click a rewritten message to expand its original text immediately below it.
+**Chats** in the navigation rail toggles the conversation list. The info button in the top right toggles **Conversation details**. Desktop sidebar preferences are saved in the browser. On smaller screens, press Escape or tap outside a chat drawer to close it. Click a rewritten message to show its original immediately below it, with the persona used for that message beside **Original**. Messages keep the saved persona name if that persona is later removed.
 
 Right-click a conversation or use its **⋯** button to pin it, mark it unread, archive it, or open its details. Shift+F10 also opens the menu from a focused chat row. Pins, unread marks and archives apply to the current account in this browser. **Archived chats** opens the archive, where **Move to inbox** restores a chat.
 

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f4efe7" />
     <title>Parlour</title>
     <link rel="stylesheet" href="/styles.css?v=page-motion" />
-    <link rel="stylesheet" href="/workspace.css?v=signature-scenes" />
+    <link rel="stylesheet" href="/workspace.css?v=session-persona" />
     <link rel="stylesheet" href="/color-profiles.css" />
     <link rel="stylesheet" href="/cutscenes.css" />
     <script src="/common.js" defer></script>
@@ -16,10 +16,12 @@
     <script src="/cutscenes.js" defer></script>
     <script src="/easter-eggs.js?v=signature-scenes" defer></script>
     <script src="/chat-menu.js" defer></script>
-    <script src="/app.js?v=signature-scenes" defer></script>
+    <script src="/app.js?v=session-persona" defer></script>
   </head>
   <body>
-    <main class="auth-screen" id="auth-screen">
+    <main class="session-startup" id="session-startup" aria-busy="true"></main>
+
+    <main class="auth-screen" id="auth-screen" hidden>
       <div class="auth-card">
         <a class="brand auth-brand" href="/"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">parlour<span class="brand-period">.</span></span></a>
         <h1 id="auth-title">Sign in</h1>

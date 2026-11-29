@@ -8,6 +8,23 @@
 [data-text-size="small"] { --message-size: .92rem; }
 [data-text-size="large"] { --message-size: 1.2rem; }
 
+.session-startup {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 100dvh;
+  padding: 20px;
+  background: Canvas;
+  color: CanvasText;
+  color-scheme: light dark;
+}
+.session-startup[aria-busy="true"] p { animation: show-session-status 0s 180ms both; }
+@keyframes show-session-status {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
 .app-frame {
   grid-template-columns: var(--rail-size) var(--inbox-width) minmax(0, 1fr) var(--details-width);
   grid-template-rows: var(--chat-header-size) minmax(0, 1fr);
@@ -261,7 +278,15 @@
 @starting-style {
   .original-message:not([hidden]) { opacity: 0; translate: 0 -4px; }
 }
-.original-message strong { display: block; margin-bottom: 3px; font-size: .76rem; }
+.original-message-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+  font-size: .76rem;
+}
+.original-persona { padding: 1px 7px; border-radius: 999px; background: var(--lavender); color: var(--violet); }
 .message-egg {
   --egg-accent: var(--persona-accent, var(--violet));
   position: relative;
