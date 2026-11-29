@@ -4,9 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Parlour Admin</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=page-motion" />
+    <link rel="stylesheet" href="/color-profiles.css" />
     <script src="/common.js" defer></script>
-    <script src="/admin.js" defer></script>
+    <script src="/color-profiles.js" defer></script>
+    <script src="/preferences.js" defer></script>
+    <script src="/admin.js?v=page-motion" defer></script>
   </head>
   <body>
     <main class="admin-page">
@@ -42,7 +45,10 @@
           <div id="usage-breakdowns"></div>
         </section>
         <section class="admin-section">
-          <h2>Accounts</h2>
+          <header class="admin-section-title">
+            <h2>Accounts</h2>
+            <button class="outline-button" type="button" id="create-admin">Create admin account</button>
+          </header>
           <div id="admin-users" class="admin-list"></div>
         </section>
         <section class="admin-section">

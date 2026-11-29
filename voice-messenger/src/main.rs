@@ -1,4 +1,5 @@
 mod api;
+mod easter_eggs;
 mod personas;
 
 use std::{env, fs, io::ErrorKind, net::SocketAddr, path::Path, process};

@@ -1,0 +1,444 @@
+.signature-cutscene {
+  --scene-motion: 1;
+  --scene-bg: #17162d;
+  --scene-glow: #4332a6;
+  --scene-text: #fff7e6;
+  --scene-accent: #f1cb76;
+  --scene-panel: #211e37;
+  --scene-type: var(--classical-font);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--scene-bg);
+  color: var(--scene-text);
+}
+.signature-cutscene::backdrop { background: #080810; }
+.signature-view {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-height: 0;
+  height: 100%;
+  padding: 62px 14px 22px;
+  overflow: auto;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 48%, var(--scene-glow), transparent 70%);
+}
+.signature-content {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(10px, 2vmin, 22px);
+  width: min(100%, 58rem);
+  min-width: 0;
+  padding: clamp(12px, 3vmin, 33px);
+  text-align: center;
+}
+.signature-content > :not(.egg-particles) { position: relative; z-index: 1; }
+.signature-decor { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; }
+.signature-decor span {
+  position: absolute;
+  top: 25%;
+  left: 9%;
+  color: var(--scene-accent);
+  opacity: .32;
+  font: 600 clamp(2rem, 12vmin, 9rem)/1 var(--scene-type);
+  animation: signature-ornament calc(1600ms * var(--scene-motion)) cubic-bezier(.2,.7,.2,1) both;
+}
+.signature-decor span:nth-child(2) { top: 14%; left: 77%; animation-delay: calc(90ms * var(--scene-motion)); }
+.signature-decor span:nth-child(3) { top: 70%; left: 82%; animation-delay: calc(180ms * var(--scene-motion)); }
+.signature-decor span:nth-child(4) { top: 79%; left: 13%; animation-delay: calc(270ms * var(--scene-motion)); }
+.signature-emblem {
+  padding: 8px;
+  font-size: clamp(1.65rem, 5vmin, 3.4rem);
+  line-height: 1;
+  animation: signature-emblem calc(950ms * var(--scene-motion)) cubic-bezier(.16,1,.3,1) both;
+}
+.signature-hit .signature-emblem { animation-name: signature-impact; }
+.signature-title {
+  width: 100%;
+  min-width: 0;
+  color: var(--scene-text);
+  font: 700 clamp(2.5rem, 12vmin, 9.3rem)/.86 var(--scene-type);
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.signature-title span {
+  display: block;
+  animation: signature-line calc(1000ms * var(--scene-motion)) cubic-bezier(.17,.83,.25,1.1)
+    calc((180ms + 240ms * var(--line-index)) * var(--scene-motion)) both;
+}
+.signature-title span:nth-child(even) { color: var(--scene-accent); }
+.signature-punchline {
+  max-width: 40rem;
+  padding: 7px 16px;
+  border-radius: 14px;
+  background: var(--scene-panel);
+  color: var(--scene-text);
+  font-size: clamp(.92rem, 2.25vmin, 1.25rem);
+  overflow-wrap: anywhere;
+  animation: signature-caption calc(420ms * var(--scene-motion)) ease-out calc(860ms * var(--scene-motion)) both;
+}
+.signature-action, .signature-skip {
+  min-height: 44px;
+  padding: 7px 15px;
+  border: 1px solid var(--scene-accent);
+  border-radius: 999px;
+  background: var(--scene-panel);
+  color: var(--scene-text);
+  font-weight: 650;
+}
+.signature-action:hover, .signature-skip:hover {
+  background: color-mix(in srgb, var(--scene-panel) 83%, var(--scene-accent));
+}
+.signature-skip {
+  position: absolute;
+  z-index: 2;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+}
+.signature-cutscene :focus-visible { outline-color: var(--scene-accent); }
+.signature-content .egg-particles { --egg-accent: var(--scene-accent); }
+
+/* Roman inscription and magical title cards */
+[data-scene="caesar"] {
+  --scene-bg: #29130e;
+  --scene-glow: #762921;
+  --scene-accent: #ffd17a;
+  --scene-panel: #401c17;
+}
+[data-scene="caesar"] .signature-decor::before {
+  position: absolute;
+  inset: 5% 5% 6%;
+  content: "";
+  border-block: 5px double #d99c4e8c;
+  background: repeating-linear-gradient(90deg, #9a55384d 0 1.7%, transparent 1.7% 9.5%) center / 100%;
+  mask-image: linear-gradient(90deg, #000, transparent 26%, transparent 74%, #000);
+}
+[data-scene="caesar"] .signature-title span { animation-name: signature-stamp; }
+[data-scene="wizard"] { --scene-bg: #0f132a; --scene-glow: #32296e; --scene-accent: #beaaff; }
+[data-scene="wizard"] .signature-decor::before {
+  position: absolute;
+  inset: 10% 22%;
+  content: "";
+  border: 2px dashed #b6a0e56b;
+  border-radius: 50%;
+  box-shadow: 0 0 65px #8878e64d;
+  animation: signature-orbit calc(5s * var(--scene-motion)) linear both;
+}
+
+/* Typed evidence and dispatches */
+[data-layout="terminal"] {
+  --scene-bg: #070e0d;
+  --scene-glow: #13362a;
+  --scene-text: #dcf4de;
+  --scene-accent: #91fac0;
+  --scene-panel: #101f1a;
+  --scene-type: ui-monospace, Consolas, monospace;
+}
+[data-scene="churchill"] {
+  --scene-bg: #18150e;
+  --scene-glow: #443019;
+  --scene-text: #f6e7c6;
+  --scene-accent: #ffd484;
+  --scene-panel: #2b2114;
+}
+[data-layout="terminal"] .signature-content {
+  width: min(100%, 50rem);
+  border: 1px solid color-mix(in srgb, var(--scene-accent) 52%, transparent);
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--scene-panel) 90%, transparent);
+  box-shadow: 0 0 55px color-mix(in srgb, var(--scene-accent) 12%, transparent);
+}
+[data-layout="terminal"] .signature-decor {
+  background-image: linear-gradient(#bbffcf10 1px, transparent 1px), linear-gradient(90deg, #bbffcf10 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse, #000, transparent 78%);
+}
+[data-layout="terminal"] .signature-title {
+  font-size: clamp(2.3rem, 8.6vmin, 6.35rem);
+  line-height: .98;
+  letter-spacing: -.09em;
+}
+[data-layout="terminal"] .signature-title span {
+  animation-delay: calc((850ms + 160ms * var(--line-index)) * var(--scene-motion));
+}
+.signature-terminal {
+  display: grid;
+  justify-items: start;
+  width: min(100%, 34rem);
+  min-width: 0;
+  padding: 11px 14px;
+  border-inline-start: 2px solid var(--scene-accent);
+  background: #050a087a;
+  color: var(--scene-accent);
+  text-align: left;
+}
+.signature-terminal samp {
+  max-width: 100%;
+  font: 600 clamp(.65rem, 2.5vmin, 1rem)/1.65 ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+  animation: signature-type calc(340ms * var(--scene-motion)) steps(var(--line-steps), end)
+    calc(250ms * var(--line-index) * var(--scene-motion)) both;
+}
+
+/* Letters, broadside and playbill */
+[data-layout="letter"], [data-layout="playbill"], [data-layout="porcelain"], [data-layout="ink"] {
+  --scene-bg: #d6aa84;
+  --scene-glow: #fff3d9;
+  --scene-text: #321b20;
+  --scene-accent: #842d43;
+  --scene-panel: #ffeed6;
+}
+[data-scene="lincoln"] { --scene-bg: #bfa681; --scene-text: #28211c; --scene-accent: #69311d; --scene-panel: #f9e8cb; }
+[data-scene="renaissance"] { --scene-bg: #922b31; --scene-text: #2e1713; --scene-accent: #843022; --scene-panel: #f5d6a1; }
+[data-layout="letter"] .signature-content, [data-layout="playbill"] .signature-content {
+  width: min(100%, 48rem);
+  border: 5px double var(--scene-accent);
+  background: var(--scene-panel);
+  box-shadow: 0 22px 75px #210e1561;
+  animation: signature-paper calc(1020ms * var(--scene-motion)) cubic-bezier(.18,.64,.26,1) both;
+}
+[data-layout="letter"] .signature-title, [data-layout="playbill"] .signature-title {
+  font-size: clamp(2.48rem, 10vmin, 7.5rem);
+}
+[data-scene="austen"] .signature-title { font-style: italic; }
+[data-scene="lincoln"] .signature-title { letter-spacing: -.045em; line-height: .91; }
+[data-layout="playbill"] .signature-decor::before {
+  position: absolute;
+  inset: 5% 8%;
+  content: "";
+  border: 18px solid #48211695;
+  border-block-width: 4px;
+}
+
+/* Chessboard, eclipse, and theatre */
+[data-scene="machiavelli"] { --scene-bg: #111e1c; --scene-glow: #2f5440; --scene-accent: #e2cc8e; --scene-panel: #1d3028; }
+[data-layout="chess"] .signature-decor::before {
+  position: absolute;
+  inset: 41% -18% -26%;
+  content: "";
+  background: conic-gradient(from 90deg, #e7dc9760 25%, #17332b42 0 50%, #e7dc9760 0 75%, #17332b42 0) 0 0 / 11vmin 11vmin;
+  transform: perspective(540px) rotateX(49deg) scale(1.28);
+  mask-image: linear-gradient(0deg, #000, transparent 90%);
+}
+[data-layout="chess"] .signature-decor span { animation-name: signature-chess; }
+[data-scene="dracula"] { --scene-bg: #100d24; --scene-glow: #391b3c; --scene-accent: #f9a5b1; --scene-panel: #27152f; }
+[data-layout="eclipse"] .signature-decor::before {
+  position: absolute;
+  top: 5%;
+  left: 53%;
+  width: min(41vmin, 360px);
+  aspect-ratio: 1;
+  content: "";
+  border-radius: 50%;
+  background: #aca2cf;
+  box-shadow: 0 0 65px #c5bcf077;
+  animation: signature-moon calc(2800ms * var(--scene-motion)) ease-out both;
+}
+[data-layout="eclipse"] .signature-decor::after {
+  position: absolute;
+  top: 1%;
+  left: 60%;
+  width: min(41vmin, 360px);
+  aspect-ratio: 1;
+  content: "";
+  border-radius: 50%;
+  background: var(--scene-bg);
+  animation: signature-moon calc(2800ms * var(--scene-motion)) ease-out both;
+}
+[data-scene="shakespeare"] { --scene-bg: #1b0d1c; --scene-glow: #743131; --scene-accent: #ffb077; --scene-panel: #34192b; }
+[data-layout="stage"] .signature-decor::before, [data-layout="stage"] .signature-decor::after {
+  position: absolute;
+  inset: 0 50% 0 0;
+  content: "";
+  background: repeating-linear-gradient(90deg, #4f1231, #9b2352 12%, #360b24 22%);
+  box-shadow: 0 0 42px #1e0517;
+  animation: signature-curtain calc(1250ms * var(--scene-motion)) cubic-bezier(.29,.68,.28,1) both;
+}
+[data-layout="stage"] .signature-decor::after { inset: 0 0 0 50%; --curtain-direction: 1; }
+[data-layout="stage"] .signature-title { font-size: clamp(2.35rem, 10.4vmin, 7.9rem); }
+
+/* Ink, marquee and split type */
+[data-layout="ink"] { --scene-bg: #bfd9c7; --scene-glow: #f0f3dc; --scene-text: #15382b; --scene-accent: #33654e; --scene-panel: #e9efda; }
+[data-layout="ink"] .signature-decor::before {
+  position: absolute;
+  inset: -15%;
+  content: "";
+  background: radial-gradient(ellipse at 24% 38%, #10392d61, transparent 28%), radial-gradient(ellipse at 78% 66%, #34496855, transparent 32%);
+  animation: signature-ink calc(2600ms * var(--scene-motion)) ease-out both;
+}
+[data-layout="ink"] .signature-title {
+  display: flex;
+  justify-content: center;
+  gap: .28em;
+  font-family: "Noto Serif CJK SC", "Noto Serif SC", SimSun, serif;
+  font-size: clamp(5rem, 20vmin, 14rem);
+}
+[data-layout="ink"] .signature-title span { animation-name: signature-ink; }
+[data-layout="marquee"] { --scene-bg: #20112a; --scene-glow: #793651; --scene-accent: #ffe090; --scene-panel: #441f39; --scene-type: var(--ui-font); }
+[data-layout="marquee"] .signature-content {
+  border: 5px dotted #fdd183c0;
+  border-radius: 26px;
+  box-shadow: inset 0 0 36px #e7a34c38, 0 0 36px #e7a34c39;
+}
+[data-layout="marquee"] .signature-title { font-size: clamp(1.95rem, 9.8vmin, 7.2rem); font-weight: 700; }
+[data-layout="marquee"] .signature-title span { animation-name: signature-stamp; }
+[data-layout="split"] { --scene-bg: #1d162d; --scene-glow: #483578; --scene-accent: #fbb68e; --scene-panel: #2a1b39; }
+[data-layout="split"] .signature-decor::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(110deg, #31608399 0 49.8%, #cbc0fb45 50%, #91535a99 50.2%);
+}
+[data-layout="split"] .signature-title span { --word-direction: -1; animation-name: signature-slide; }
+[data-layout="split"] .signature-title span:nth-child(2) { --word-direction: 1; }
+
+/* Musical staff, balloon, and orbit */
+[data-layout="score"] { --scene-bg: #151326; --scene-glow: #3d2a64; --scene-accent: #edd28d; --scene-panel: #302242; }
+[data-layout="score"] .signature-decor::before {
+  position: absolute;
+  top: 28%;
+  left: 0;
+  width: 100%;
+  height: 21vmin;
+  content: "";
+  background: repeating-linear-gradient(0deg, transparent 0 calc(4.7vmin - 1px), #ffdd826b 4.7vmin);
+  transform: rotate(-11deg) scale(1.18);
+}
+[data-layout="score"] .signature-decor span {
+  top: 32%;
+  left: 9%;
+  animation: signature-note calc(1100ms * var(--scene-motion)) cubic-bezier(.17,.8,.28,1.2) both;
+}
+[data-layout="score"] .signature-decor span:nth-child(2) { top: 29%; left: 31%; animation-delay: calc(180ms * var(--scene-motion)); }
+[data-layout="score"] .signature-decor span:nth-child(3) { top: 24%; left: 58%; animation-delay: calc(360ms * var(--scene-motion)); }
+[data-layout="score"] .signature-decor span:nth-child(4) { top: 20%; left: 78%; animation-delay: calc(540ms * var(--scene-motion)); }
+[data-layout="balloon"] { --scene-bg: #112635; --scene-glow: #2a6173; --scene-accent: #92eff1; --scene-panel: #1a3949; }
+[data-layout="balloon"] .signature-decor::before {
+  position: absolute;
+  inset: 11% 13% 14%;
+  content: "";
+  border: 2px solid #a7faff59;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 30% 25%, #c0fcfa32, transparent 38%);
+  box-shadow: 0 0 70px #8ce5e433, inset 0 0 80px #8ce5e433;
+  animation: signature-balloon calc(2000ms * var(--scene-motion)) ease-out both;
+}
+[data-layout="orbit"] { --scene-bg: #080d20; --scene-glow: #173d3c; --scene-accent: #aaf3bf; --scene-panel: #132831; }
+[data-layout="orbit"] .signature-view {
+  background: radial-gradient(circle, #bffce337 1px, transparent 2px) 0 0 / 43px 39px,
+    radial-gradient(ellipse, var(--scene-glow), transparent 70%);
+}
+[data-layout="orbit"] .signature-decor::before {
+  position: absolute;
+  inset: 12% 9%;
+  content: "";
+  border: 1px solid #b4ffcc69;
+  border-radius: 50%;
+  transform: rotate(-17deg);
+}
+[data-layout="orbit"] .signature-decor::after {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  width: 18px;
+  aspect-ratio: 1;
+  content: "";
+  border-radius: 50%;
+  background: var(--scene-accent);
+  box-shadow: 0 0 22px #a8ffd48f;
+  animation: signature-pebble calc(4s * var(--scene-motion)) ease-out both;
+}
+
+/* Gilt frame, porcelain, and the comic prop box */
+[data-layout="deco"] { --scene-bg: #091e1e; --scene-glow: #154c42; --scene-accent: #f4ce78; --scene-panel: #1d392e; }
+[data-layout="deco"] .signature-content { border: 5px double var(--scene-accent); }
+[data-layout="deco"] .signature-decor::before {
+  position: absolute;
+  inset: 6% 7%;
+  content: "";
+  background: repeating-conic-gradient(from 45deg, #d7ae5e55 0deg 3deg, transparent 3deg 13deg);
+  mask-image: radial-gradient(ellipse, transparent 48%, #000 96%);
+  animation: signature-ink calc(1550ms * var(--scene-motion)) ease-out both;
+}
+[data-layout="porcelain"] { --scene-bg: #e7c5c5; --scene-glow: #fff5e2; --scene-text: #462339; --scene-accent: #923f60; --scene-panel: #fff2e4; }
+[data-layout="porcelain"] .signature-decor::before {
+  position: absolute;
+  inset: 8% 9%;
+  content: "";
+  border: 9px double #aa52708f;
+  border-radius: 50%;
+  background: #fff1e482;
+  box-shadow: inset 0 0 0 12px #aa527038, 0 12px 45px #6b304055;
+  animation: signature-plate calc(1600ms * var(--scene-motion)) cubic-bezier(.2,.8,.2,1) both;
+}
+[data-layout="porcelain"] .signature-title { font-size: clamp(2.3rem, 10vmin, 7.7rem); }
+[data-layout="comic"] {
+  --scene-bg: #25225c;
+  --scene-glow: #6260c2;
+  --scene-accent: #ffe789;
+  --scene-panel: #34295d;
+  --scene-type: var(--ui-font);
+}
+[data-layout="comic"] .signature-view {
+  background: radial-gradient(circle, #c6bbff34 1.5px, transparent 2px) 0 0 / 16px 16px,
+    radial-gradient(ellipse, var(--scene-glow), transparent 72%);
+}
+[data-layout="comic"] .signature-decor::before {
+  position: absolute;
+  inset: 6% 8%;
+  content: "";
+  background: #f6ca574a;
+  clip-path: polygon(50% 0, 57% 24%, 75% 4%, 74% 34%, 96% 22%, 85% 45%, 100% 52%, 84% 60%, 96% 81%, 75% 75%, 75% 98%, 58% 78%, 49% 100%, 39% 78%, 19% 97%, 24% 72%, 3% 81%, 16% 58%, 0 49%, 17% 40%, 4% 19%, 28% 31%, 24% 4%, 43% 24%);
+  animation: signature-emblem calc(1100ms * var(--scene-motion)) cubic-bezier(.18,.8,.28,1.14) both;
+}
+[data-layout="comic"] .signature-title span { animation-name: signature-stamp; }
+
+@keyframes signature-line {
+  from { transform: translateY(.65em) scale(.86); opacity: 0; }
+  68% { transform: translateY(-.05em) scale(1.04); opacity: 1; }
+}
+@keyframes signature-stamp {
+  from { transform: translateY(-.65em) scale(1.45) rotate(-7deg); opacity: 0; }
+  62% { transform: scale(1.12, .78); opacity: 1; }
+}
+@keyframes signature-slide {
+  from { transform: translateX(calc(35vw * var(--word-direction))) rotate(calc(8deg * var(--word-direction))); opacity: 0; }
+}
+@keyframes signature-caption { from { opacity: 0; transform: translateY(9px); } }
+@keyframes signature-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes signature-emblem { from { transform: scale(.1) rotate(-24deg); opacity: 0; } 68% { transform: scale(1.2) rotate(7deg); } }
+@keyframes signature-impact { 32% { transform: translateY(-18px) rotate(-13deg); } 62% { transform: translateY(5px) scale(1.3, .78); } }
+@keyframes signature-ornament { from { opacity: 0; transform: rotate(-34deg) scale(.2); } }
+@keyframes signature-note { from { opacity: 0; transform: translateY(90px) scale(.5); } 55% { opacity: .65; transform: translateY(-10px) scale(1.14); } }
+@keyframes signature-orbit { from { transform: rotate(-34deg) scale(.55); } to { transform: rotate(22deg); } }
+@keyframes signature-paper { from { transform: perspective(720px) rotateX(-43deg) translateY(90px); opacity: .4; } }
+@keyframes signature-chess { from { transform: translateY(-145px); opacity: 0; } 75% { transform: translateY(8px); } }
+@keyframes signature-moon { from { transform: translateY(22vmin); opacity: 0; } }
+@keyframes signature-curtain { to { transform: translateX(calc(80% * var(--curtain-direction, -1))); } }
+@keyframes signature-ink { from { opacity: 0; transform: scale(.83); } }
+@keyframes signature-balloon { from { transform: translateY(18vh) scale(.35); opacity: 0; } 65% { transform: scale(1.06); } }
+@keyframes signature-pebble {
+  from { transform: rotate(-110deg) translateX(30vmin); opacity: 0; }
+  to { transform: rotate(252deg) translateX(27vmin); }
+}
+@keyframes signature-plate { from { transform: rotate(-22deg) scale(.7); opacity: 0; } }
+
+:root.reduce-motion .signature-cutscene { --scene-motion: 0; }
+@media (prefers-reduced-motion: reduce) { .signature-cutscene { --scene-motion: 0; } }
+@media (max-width: 540px) {
+  .signature-view { padding-inline: 10px; }
+  .signature-content { padding-inline: 8px; }
+  .signature-title { letter-spacing: -.045em; }
+  .signature-decor span { opacity: .25; }
+  .signature-decor span:nth-child(2), .signature-decor span:nth-child(3) { left: 79%; }
+}

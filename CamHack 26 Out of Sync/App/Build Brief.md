@@ -2,6 +2,8 @@
 
 This brief captures the product decisions for the first working version: a web messaging app hosted on one machine and reachable by other devices on the same local network. Users write in everyday language; the app rewrites each message in the sender’s selected persona. The questions and answers below record how the idea was refined.
 
+The [Prototype 1.0 implementation record](<Prototype 1.0.md>) covers what was delivered and verified.
+
 ## Product questions and answers
 
 ### Scope and platform

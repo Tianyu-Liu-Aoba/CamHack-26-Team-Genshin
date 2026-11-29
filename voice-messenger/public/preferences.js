@@ -5,6 +5,7 @@ const shortcuts = {
   settings: { label: "Open settings", key: "S" },
 };
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const settingsPage = document.querySelector("#settings-page");
 let preferences = defaultPreferences();
 let preferenceStorageKey;
 
@@ -14,22 +15,32 @@ function defaultPreferences() {
     textSize: "default",
     reduceMotion: false,
     send: "enter",
+    chatBackgrounds: {},
+    chatOrganization: {},
     keys: Object.fromEntries(Object.entries(shortcuts).map(([id, binding]) => [id, binding.key])),
   };
 }
 
-function loadPreferences(userId) {
-  preferenceStorageKey = "parlour-preferences:" + userId;
+function readPreferences(value) {
   preferences = defaultPreferences();
   try {
-    const saved = JSON.parse(localStorage.getItem(preferenceStorageKey));
+    const saved = JSON.parse(value);
     if (saved) {
       const keys = { ...preferences.keys, ...saved.keys };
       preferences = { ...preferences, ...saved, keys };
     }
   } catch {
-    // This session can still change its settings without browser storage.
+    // Use defaults if the saved preferences are invalid.
   }
+}
+
+function loadPreferences(userId) {
+  preferenceStorageKey = "parlour-preferences:" + userId;
+  let saved = null;
+  try { saved = localStorage.getItem(preferenceStorageKey); }
+  catch { /* Settings still work for this session without browser storage. */ }
+  readPreferences(saved);
+  loadColorProfiles(userId);
   applyPreferences();
   renderSettings();
 }
@@ -41,6 +52,7 @@ function applyPreferences() {
     : preferences.theme;
   root.dataset.textSize = preferences.textSize;
   root.classList.toggle("reduce-motion", preferences.reduceMotion);
+  applyColorProfile();
 }
 
 function savePreferences() {
@@ -50,6 +62,7 @@ function savePreferences() {
 }
 
 function renderSettings() {
+  if (!settingsPage) return;
   document.querySelector("#theme-setting").value = preferences.theme;
   document.querySelector("#text-size-setting").value = preferences.textSize;
   document.querySelector("#motion-setting").checked = preferences.reduceMotion;
@@ -134,14 +147,22 @@ for (const [selector, name] of [
   ["#theme-setting", "theme"], ["#text-size-setting", "textSize"],
   ["#motion-setting", "reduceMotion"], ["#send-setting", "send"],
 ]) {
-  document.querySelector(selector).addEventListener("change", (event) => {
+  settingsPage?.querySelector(selector).addEventListener("change", (event) => {
     preferences[name] = event.target.type === "checkbox" ? event.target.checked : event.target.value;
     savePreferences();
   });
 }
-document.querySelector("#reset-preferences").addEventListener("click", () => {
+settingsPage?.querySelector("#reset-preferences").addEventListener("click", () => {
   preferences = defaultPreferences();
+  resetColorProfile();
   savePreferences();
   renderSettings();
 });
 systemTheme.addEventListener("change", applyPreferences);
+window.addEventListener("storage", (event) => {
+  if (!preferenceStorageKey || event.storageArea !== localStorage ||
+      (event.key !== preferenceStorageKey && event.key !== null)) return;
+  readPreferences(event.newValue);
+  applyPreferences();
+  renderSettings();
+});

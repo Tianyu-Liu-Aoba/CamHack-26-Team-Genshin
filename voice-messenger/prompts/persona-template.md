@@ -80,6 +80,12 @@ Output ONLY one valid JSON object. No markdown fences, no commentary:
 {"plain_meaning": "<string>", "negations": <integer>, "serious": <true|false>, "rewritten": "<string>"}
 Use \n for line breaks inside strings and escape all quotes.
 
+Parlour may display a separate persona Easter egg after applying these rules.
+Write only the user's message in `rewritten`. Keep any quote already present in
+the original where fidelity requires it. If a scene is supplied separately,
+put its optional punchline in `easter_egg_joke` in the same JSON object. The
+app supplies the props, music and visual effects.
+
 
 # SLANG RULES
 - Slang is meaning, not vocabulary. Translate the MEANING into the persona's
