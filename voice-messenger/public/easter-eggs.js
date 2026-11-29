@@ -64,8 +64,7 @@ function eggMotion(host, prop) {
 async function playMotif() {
   try {
     motifAudio ??= new Audio("/audio/beethoven-fifth.wav");
-    motifAudio.currentTime = 0;
-    await motifAudio.play();
+    await playCutsceneMedia(motifAudio);
   } catch {
     showToast("Could not play the motif.");
   }

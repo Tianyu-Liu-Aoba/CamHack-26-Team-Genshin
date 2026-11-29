@@ -36,9 +36,13 @@ const sceneActionCues = {
 };
 let cutsceneSoundEnabled = true;
 let cutsceneAudio;
+let cutsceneMasterGain;
+let cutsceneSoundVolume = 100;
 let activeSoundNodes = new Set();
 let activeSoundDialog;
 let audioErrorShown = false;
+const cutsceneMediaSources = new WeakMap();
+const CUTSCENE_SOUND_BOOST = 1.5;
 
 function showCutsceneAudioError(message) {
   if (audioErrorShown) return;
@@ -52,13 +56,60 @@ function createCutsceneAudio() {
     showCutsceneAudioError("Cutscene sound effects are not supported in this browser.");
     return null;
   }
+  let context;
   try {
-    cutsceneAudio = new window.AudioContext();
+    context = new window.AudioContext();
+    const masterGain = context.createGain();
+    const compressor = context.createDynamicsCompressor();
+    compressor.threshold.value = -8;
+    compressor.knee.value = 6;
+    compressor.ratio.value = 4;
+    compressor.attack.value = .003;
+    compressor.release.value = .15;
+    masterGain.connect(compressor);
+    compressor.connect(context.destination);
+    cutsceneAudio = context;
+    cutsceneMasterGain = masterGain;
+    setCutsceneSoundVolume(cutsceneSoundVolume);
   } catch {
+    context?.close();
     showCutsceneAudioError("Could not start cutscene sound effects.");
     return null;
   }
   return cutsceneAudio;
+}
+
+function setCutsceneSoundVolume(value) {
+  const volume = Number(value);
+  if (!Number.isFinite(volume)) return;
+  cutsceneSoundVolume = Math.min(150, Math.max(0, Math.round(volume)));
+  if (cutsceneMasterGain && cutsceneAudio) {
+    cutsceneMasterGain.gain.setTargetAtTime(
+      CUTSCENE_SOUND_BOOST * cutsceneSoundVolume / 100,
+      cutsceneAudio.currentTime,
+      .025,
+    );
+  }
+}
+
+async function playCutsceneMedia(audio) {
+  if (!window.AudioContext) {
+    audio.volume = Math.min(1, cutsceneSoundVolume / 100);
+    audio.currentTime = 0;
+    await audio.play();
+    return;
+  }
+  const context = createCutsceneAudio();
+  if (!context) throw new Error("Cutscene audio is unavailable.");
+  let source = cutsceneMediaSources.get(audio);
+  if (!source) {
+    source = context.createMediaElementSource(audio);
+    cutsceneMediaSources.set(audio, source);
+    source.connect(cutsceneMasterGain);
+  }
+  if (context.state === "suspended") await context.resume();
+  audio.currentTime = 0;
+  await audio.play();
 }
 
 function resumeCutsceneAudio() {
@@ -122,7 +173,7 @@ function playTone(frequency, duration, {
   gain.gain.exponentialRampToValueAtTime(volume, now + Math.min(.012, duration / 3));
   gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
   oscillator.connect(gain);
-  gain.connect(cutsceneAudio.destination);
+  gain.connect(cutsceneMasterGain);
   oscillator.start(now);
   oscillator.stop(now + duration + .01);
 }
@@ -144,7 +195,7 @@ function playNoise(duration, volume, filterFrequency, type = "lowpass") {
   gain.gain.exponentialRampToValueAtTime(.0001, cutsceneAudio.currentTime + duration);
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(cutsceneAudio.destination);
+  gain.connect(cutsceneMasterGain);
   source.start();
   source.stop(cutsceneAudio.currentTime + duration + .01);
 }

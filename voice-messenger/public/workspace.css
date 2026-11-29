@@ -683,6 +683,9 @@
   background: var(--paper);
 }
 .settings-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #78569d; }
+.sound-volume-control { display: flex; flex: 1 1 190px; align-items: center; justify-content: flex-end; gap: 10px; }
+.sound-volume-control input[type="range"] { width: min(100%, 210px); accent-color: var(--violet); }
+.sound-volume-control output { min-width: 4ch; color: var(--muted); text-align: end; font-variant-numeric: tabular-nums; }
 .settings-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .account-profile { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .settings-actions a.outline-button { display: inline-flex; align-items: center; text-decoration: none; }

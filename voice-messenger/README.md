@@ -64,7 +64,7 @@ The [team’s trigger list](<../CamHack 26 Out of Sync/Easter eggs.md>) runs aga
 
 Every Marketplace persona has a **Play Easter egg** preview, including uploaded voices. A new non-serious rewrite plays its full-window scene when it matches a persona-specific trigger or contains the shared phrase **plot twist**. Scenes use individual typography, stage effects and props. Move the pointer over the saved Easter egg card to trail persona glyphs or press **Replay** to see the scene again. Reduce motion shows a still scene.
 
-Cutscenes use short, locally synthesized sound cues timed to their animations. Clicking a scene’s action button plays its cue again each time; Beethoven’s **Play motif** button restarts the clip. Use **Mute sounds** in a scene or turn **Cutscene sound effects** off in Settings to control the synthesized cues. The preference is saved per account; muting stops current cues, and unmuting plays only cues that have not passed.
+Cutscenes use short, locally synthesized sound cues timed to their animations. Clicking a scene’s action button plays its cue again each time; Beethoven’s **Play motif** button restarts the clip. Use **Mute sounds** in a scene or turn **Cutscene sound effects** off in Settings to control the synthesized cues. Adjust **Sound volume** in Settings from 0% to 150%; the default level is boosted above the original mix. Sound preferences are saved per account; muting stops current cues, and unmuting plays only cues that have not passed.
 
 Included persona scenes:
 
