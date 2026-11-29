@@ -20,7 +20,7 @@ The default port is 3000. Set `VOICE_MESSENGER_PORT` before starting to use anot
 
 ## What you can try
 
-- **Chat** with one person or a group. Each participant chooses their own voice and uses the Light, Medium, or Heavy slider for that conversation. Click a message to reveal its original directly below it. Recall removes a sent message for everyone.
+- **Chat** with one person or a group. Each participant chooses a voice and sets it to Light, Medium, Heavy, or Ultra for that conversation. Ultra uses recent chat messages and the other participants' voices to guide the rewrite, without changing what the message says. Click a message to reveal its original and any Easter egg replay. Recall removes a sent message for everyone.
 - **Marketplace** lets you browse starter and shared voices or upload up to 20 Markdown or text files at once. A file can contain just additional voice instructions. The uploader chooses private or shared visibility for the batch.
 - **Settings** covers colour profiles, custom palettes, theme, text size, keyboard shortcuts, and reduced motion. The admin console follows the administrator’s colour profile.
 - **Admin console** manages model connections, default model selection, usage and errors, accounts, and shared personas. Admins can create additional admin accounts from **Accounts**.
@@ -33,6 +33,7 @@ Accounts, chats, and provider settings are stored in `voice-messenger/data/parlo
 | --- | --- |
 | [App README](voice-messenger/README.md) | Run instructions, troubleshooting, and day-to-day use |
 | [Prototype 1.0 implementation record](<CamHack 26 Out of Sync/App/Prototype 1.0.md>) | Delivered features, data flow, verification, and deferred work |
+| [Ultra audience-aware rewrite](<CamHack 26 Out of Sync/App/Ultra audience-aware rewrite.md>) | Ultra prompt assembly, verification commands, rollback, and troubleshooting |
 | [Build Brief](<CamHack 26 Out of Sync/App/Build Brief.md>) | Product decisions and requirements from the Obsidian vault |
 | [Chat background research](<CamHack 26 Out of Sync/App/Chat Background Research.md>) | Background choices, shipped artwork credits, and a generation plan |
 | [Voice prompt template](voice-messenger/prompts/persona-template.md) | Shared rewrite rules and the response format |

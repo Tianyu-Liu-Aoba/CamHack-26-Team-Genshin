@@ -25,6 +25,7 @@ pub struct AppState {
     pub http: Client,
     pub secret: [u8; 32],
     pub prompt_template: String,
+    silver: Option<api::visual::SilverAvatar>,
 }
 
 pub fn encrypt_secret(master_key: &[u8; 32], value: &str) -> Result<String, String> {
@@ -91,6 +92,19 @@ async fn initialize_database() -> Result<SqlitePool, Box<dyn std::error::Error>>
         "CREATE TABLE IF NOT EXISTS providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, model TEXT NOT NULL, encrypted_key TEXT NOT NULL, input_cost_million REAL NOT NULL DEFAULT 0, output_cost_million REAL NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, is_default INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS usage_events (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, estimated_cost REAL NOT NULL DEFAULT 0, succeeded INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY)",
+        "CREATE TABLE IF NOT EXISTS visual_characters (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, character TEXT NOT NULL CHECK(character IN ('silver','auburn','custom')))",
+        "CREATE TABLE IF NOT EXISTS visual_portraits (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, outfit TEXT NOT NULL CHECK(outfit IN ('modern','period','fantasy')), expression TEXT NOT NULL CHECK(expression IN ('neutral','smile')), revision TEXT NOT NULL, png BLOB NOT NULL, PRIMARY KEY(user_id,outfit,expression))",
+        "CREATE TABLE IF NOT EXISTS visual_avatar_heads (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, outfit TEXT NOT NULL CHECK(outfit='base'), expression TEXT NOT NULL CHECK(expression IN ('neutral','smile')), revision TEXT NOT NULL, png BLOB NOT NULL, PRIMARY KEY(user_id,outfit,expression))",
+        "CREATE VIEW IF NOT EXISTS visual_available_portraits AS SELECT user_id,outfit,expression,revision,png FROM visual_portraits UNION ALL SELECT user_id,outfit,expression,revision,png FROM visual_avatar_heads",
+        "CREATE TABLE IF NOT EXISTS visual_costume_portraits (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, outfit TEXT NOT NULL, expression TEXT NOT NULL CHECK(expression IN ('neutral','smile')), revision TEXT NOT NULL, png BLOB NOT NULL, PRIMARY KEY(user_id,outfit,expression))",
+        "CREATE VIEW IF NOT EXISTS visual_all_portraits AS SELECT user_id,outfit,expression,revision,png FROM visual_available_portraits UNION ALL SELECT user_id,outfit,expression,revision,png FROM visual_costume_portraits",
+        "CREATE TABLE IF NOT EXISTS visual_avatar_choices (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, character TEXT NOT NULL)",
+        "CREATE VIEW IF NOT EXISTS visual_selected_characters AS SELECT user_id,character FROM visual_avatar_choices UNION ALL SELECT old.user_id,old.character FROM visual_characters old WHERE NOT EXISTS (SELECT 1 FROM visual_avatar_choices choice WHERE choice.user_id=old.user_id)",
+        "CREATE TABLE IF NOT EXISTS visual_expressions (conversation_id TEXT NOT NULL, user_id TEXT NOT NULL, expression TEXT NOT NULL CHECK(expression IN ('auto','neutral','smile')), PRIMARY KEY(conversation_id,user_id), FOREIGN KEY(conversation_id,user_id) REFERENCES conversation_members(conversation_id,user_id) ON DELETE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS visual_codex_drawing (id INTEGER PRIMARY KEY CHECK(id=1))",
+        "CREATE TABLE IF NOT EXISTS visual_avatar_profiles (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, reference_png BLOB NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS visual_profile_portraits (profile_id TEXT NOT NULL REFERENCES visual_avatar_profiles(id) ON DELETE CASCADE, outfit TEXT NOT NULL, expression TEXT NOT NULL CHECK(expression IN ('neutral','smile')), revision TEXT NOT NULL, framed INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(profile_id,outfit,expression))",
+        "CREATE INDEX IF NOT EXISTS visual_avatar_profile_owner ON visual_avatar_profiles(user_id)",
     ];
     for statement in schema {
         sqlx::query(statement).execute(&pool).await?;
@@ -127,6 +141,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = initialize_database().await?;
     let secret = load_master_key()?;
     let prompt_template = fs::read_to_string("prompts/persona-template.md")?;
+    let silver = match api::visual::SilverAvatar::load(Path::new("data/private-avatars/silver")) {
+        Ok(avatar) => avatar,
+        Err(error) => {
+            tracing::warn!(%error, "Could not load the private Silver avatar");
+            None
+        }
+    };
     let state = AppState {
         db,
         http: Client::builder()
@@ -134,6 +155,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .build()?,
         secret,
         prompt_template,
+        silver,
     };
 
     let app = Router::new()

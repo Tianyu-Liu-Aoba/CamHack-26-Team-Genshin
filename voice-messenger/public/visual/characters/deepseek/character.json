@@ -1,0 +1,8 @@
+{
+  "id": "deepseek",
+  "name": "DeepSeek",
+  "artwork": {
+    "neutral": "neutral.webp",
+    "smile": "smile.webp"
+  }
+}

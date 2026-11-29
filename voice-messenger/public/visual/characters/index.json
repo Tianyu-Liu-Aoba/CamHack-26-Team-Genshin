@@ -1,0 +1,11 @@
+[
+  { "id": "deepseek", "name": "DeepSeek" },
+  { "id": "qwen", "name": "Qwen" },
+  { "id": "grok", "name": "Grok" },
+  { "id": "gpt", "name": "GPT" },
+  { "id": "claude", "name": "Claude" },
+  { "id": "gemini", "name": "Gemini" },
+  { "id": "kimi", "name": "Kimi" },
+  { "id": "glm", "name": "GLM" },
+  { "id": "doubao", "name": "Doubao" }
+]

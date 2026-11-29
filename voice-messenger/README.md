@@ -38,7 +38,23 @@ In **Conversation details → Background**, choose a solid surface, **Follow my 
 
 Chats, Settings, the marketplace, and the admin console slide in and fade into view. Drawers, the voice picker, dialogs, and the composer use shorter transitions. **Reduce motion** in Settings or the operating system turns them off.
 
-The input grows as you type, and the rounded composer border indicates text focus. **Expand composer** gives you more room for longer drafts. Use the slider in the voice picker to choose Light, Medium, or Heavy intensity for the current conversation. Parlour uses IBM Plex Sans for the interface and modern voices. Rewrites in classical voices use EB Garamond, with local serif fallbacks for characters outside its coverage.
+The input grows as you type, and the rounded composer border indicates text focus. **Expand composer** gives you more room for longer drafts. Use the slider in the voice picker to choose Light, Medium, Heavy, or Ultra for the current conversation. Parlour uses IBM Plex Sans for the interface and modern voices. Rewrites in classical voices use EB Garamond, with local serif fallbacks for characters outside its coverage.
+
+**Ultra** uses Heavy styling and sends up to 12 recent posted messages from the current conversation to the configured AI provider, with up to 700 characters of displayed text per message and the speaker names. It also sends the voice name and era label of each other participant, so the rewrite can address the room in a fitting register without changing what the message says. This helps the rewrite pick up references and tone while preserving what the sender means to say. Light, Medium, and Heavy send the current draft without chat history.
+
+## Visual novel prototype
+
+Press **+** at the bottom left of the composer to open the current chat as a scene. The scene shows the cast and the latest line. **History** or **↑** opens the full-screen backlog. Select an entry to jump to that line, or press **Esc** to return to the scene or draft. Use **←** and **→** to browse in the scene and **Reply** or **/** to write. The reply composer shares the standard chat’s draft, send key, and rewrite flow.
+
+Each account gets a consistent generated avatar. Under **Character**, choose **Auto avatar**, **Auburn**, one of the nine **Assistant avatars**, or your own artwork. Any avatar can use any persona costume. **Live expression** shares your choice of Auto, Neutral, or Smile with the conversation.
+
+In **Character**, choose **Upload avatar**, pick an image, and enter a name. Parlour creates and selects the avatar profile. **Rename avatar** changes the name later. Under **Admin → Avatar drawing**, enable Codex drawing to prepare a complete bust in the current costume automatically. When drawing is unavailable, Parlour uses the uploaded artwork as the portrait. Codex runs on the host with its existing ChatGPT sign-in. Set `VOICE_MESSENGER_CODEX_PATH` if `codex` is outside the server’s PATH. [Portrait prompt](prompts/portrait-template.md)
+
+The private Silver option uses `silver-head-neutral.webp` and `silver-head-smile.webp` in `data/private-avatars/silver`. Set `owner-id` in that directory to the owner’s Parlour account ID. The owner can select Silver, and their conversation partners can see it while selected.
+
+**Portrait variants** gives optional control over wardrobe and expression for a saved avatar. **Use profile reference** reuses the original upload, and a saved neutral portrait can be used to draw a matching smile. References stay in the owner's account. Conversation partners can see the portrait from the profile currently selected.
+
+Visual Novel uses its own observatory backdrop. The conversation wallpaper applies to the standard chat view. Artwork is served locally. [Prototype notes and artwork prompts](<../CamHack 26 Out of Sync/App/Visual Novel Prototype.md>)
 
 ## Settings and personas
 
@@ -62,7 +78,9 @@ Everyday apologies can use the selected voice with gentle phrasing. Messages inv
 
 The [team’s trigger list](<../CamHack 26 Out of Sync/Easter eggs.md>) runs against the original message and the sender’s selected voice. Recognised names also work when a persona is uploaded. Select **Beethoven** and send a casual message containing “music”, “symphony”, “concert”, or “piano” to reveal **Play motif** at the end. The clip is a local synthesis of the four-note opening of the Fifth Symphony. [Beethoven-Haus, Symphony No. 5](https://www.beethoven.de/en/work/view/6260401733894144/Symphony%2Bno.%2B5%2B%26%23040%3BC%2Bminor%26%23041%3B%2Bop.%2B67)
 
-Every Marketplace persona has a **Play Easter egg** preview, including uploaded voices. A new non-serious rewrite plays its full-window scene when it matches a persona-specific trigger or contains the shared phrase **plot twist**. Scenes use individual typography, stage effects and props. Move the pointer over the saved Easter egg card to trail persona glyphs or press **Replay** to see the scene again. Reduce motion shows a still scene.
+Every Marketplace persona has a **Play Easter egg** preview, including uploaded voices. A new non-serious rewrite plays its full-window scene when it matches a persona-specific trigger or contains the shared phrase **plot twist**. Scenes use individual typography, stage effects and props. Click the message to reveal its Easter egg ribbon and **Replay** button. Move the pointer over the ribbon to trail persona glyphs. Reduce motion shows a still scene.
+
+New non-serious rewrites of six or seven words have a 5% chance to open **Catch the runaway words** in the active chat. Tap or drag the words into the catch line within 30 seconds to reveal the rewrite. Persona cutscenes take priority, and Reduce motion keeps the words still.
 
 Send **You shall not pass** with Gandalf selected to play a short full-window scene on the bridge. **Skip scene** or Escape closes it, and the **Replay** button opens it again. Gandalf’s Marketplace card also previews it. Reduce motion shows the same illustrated scene as a still.
 

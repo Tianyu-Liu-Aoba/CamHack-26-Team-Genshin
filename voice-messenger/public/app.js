@@ -13,8 +13,10 @@ const voiceSwitch = document.querySelector("#voice-switch");
 const voiceSearch = document.querySelector("#voice-search");
 const voiceSheet = document.querySelector(".voice-sheet");
 const voiceIntensity = document.querySelector("#voice-intensity");
+const intensityReadout = voiceIntensity.querySelector("legend");
 const intensitySlider = voiceIntensity.querySelector("input");
-const intensityLevels = ["light", "medium", "heavy"];
+const intensityLevels = ["light", "medium", "heavy", "ultra"];
+const ultraHelp = document.querySelector("#ultra-help");
 const chatView = document.querySelector(".chat-view");
 const chatHeader = document.querySelector(".chat-header");
 const backgroundOptions = [...document.querySelectorAll('input[name="chat-background"]')];
@@ -126,6 +128,10 @@ function showSidebar(id) {
 
 function setPage(path, { push = true, focus = false } = {}) {
   if (push && path !== location.pathname) history.pushState(null, "", path);
+  if (path !== "/") {
+    document.querySelector(".word-catch-game[open]")?.close();
+    window.visualNovel?.close();
+  }
   currentRoute = path;
   openDrawer = null;
   voiceSwitch.open = false;
@@ -241,7 +247,13 @@ function showIntensity(index) {
   const level = intensityLevels[index];
   intensitySlider.value = index;
   intensitySlider.setAttribute("aria-valuetext", level);
+  intensityReadout.textContent = level;
   voiceIntensity.dataset.level = level;
+  if (ultraHelp) {
+    ultraHelp.hidden = level !== "ultra";
+    if (ultraHelp.hidden) intensitySlider.removeAttribute("aria-describedby");
+    else intensitySlider.setAttribute("aria-describedby", ultraHelp.id);
+  }
 }
 
 function renderPersona(persona, intensity = "medium") {
@@ -273,6 +285,7 @@ async function savePersona(personaId, intensity) {
       body: JSON.stringify({ persona_id: personaId, intensity }),
     });
     chat.persona = { ...persona, intensity };
+    window.visualNovel?.refreshCast();
     return true;
   } catch (error) {
     showToast(error.message);
@@ -597,6 +610,8 @@ async function loadMessages() {
     if (chat !== activeConversation) return;
     const snapshot = result.messages.map((message) => message.id).join(",");
     if (snapshot === messageSnapshot) return;
+    chat.messages = result.messages;
+    window.visualNovel?.updateMessages(chat);
     const previousIds = messageSnapshot === undefined ? null : new Set(messageSnapshot.split(","));
     messageSnapshot = snapshot;
     renderMessages(result.messages, previousIds);
@@ -612,9 +627,8 @@ function renderMessages(messages, previousIds) {
     return;
   }
   const arrivals = previousIds && !chatView.hidden && !document.hidden
-    ? messages.filter((message) => message.easter_egg && !previousIds.has(message.id))
+    ? messages.filter((message) => !previousIds.has(message.id))
     : [];
-  const burstIds = new Set(arrivals.slice(-3).map((message) => message.id));
   const rows = messages.map((message) => {
     const own = message.sender_id === currentUser.id;
     const row = document.createElement("article");
@@ -668,12 +682,19 @@ function renderMessages(messages, previousIds) {
     const text = document.createElement("p");
     text.textContent = message.original;
     original.append(heading, text);
-    bubble.setAttribute("aria-controls", original.id);
+    const egg = message.easter_egg;
+    const ribbon = egg && renderEasterEgg(egg);
+    const decoration = ribbon?.element;
+    if (decoration) decoration.id = "egg-" + message.id;
+    const details = decoration ? [original, decoration] : [original];
+    bubble.setAttribute("aria-controls", details.map((detail) => detail.id).join(" "));
     const setOriginalVisibility = (open) => {
-      original.hidden = !open;
-      original.inert = !open;
+      for (const detail of details) {
+        detail.hidden = !open;
+        detail.inert = !open;
+      }
       bubble.setAttribute("aria-expanded", String(open));
-      bubble.title = open ? "Hide original" : "Show original";
+      bubble.title = (open ? "Hide original" : "Show original") + (decoration ? " and Easter egg" : "");
     };
     setOriginalVisibility(expandedOriginals.has(message.id));
     bubble.addEventListener("click", () => {
@@ -681,9 +702,8 @@ function renderMessages(messages, previousIds) {
       if (open) expandedOriginals.add(message.id);
       else expandedOriginals.delete(message.id);
       setOriginalVisibility(open);
+      if (open) ribbon?.animateReveal();
     });
-    const egg = message.easter_egg;
-    const decoration = egg && renderEasterEgg(egg, burstIds.has(message.id));
     row.append(metadata);
     if (decoration && egg.prefix) row.append(decoration);
     row.append(bubble, original);
@@ -692,8 +712,16 @@ function renderMessages(messages, previousIds) {
   });
   messageStream.replaceChildren(...rows);
   if (atBottom) messageStream.scrollTop = messageStream.scrollHeight;
-  const premiere = arrivals.find((message) => message.easter_egg.id === "wizard-barrier") ?? arrivals.at(-1);
-  if (premiere) openEasterEgg(premiere.easter_egg);
+  const scenes = arrivals.filter((message) => message.easter_egg);
+  const premiere = scenes.find((message) => message.easter_egg.id === "wizard-barrier") ?? scenes.at(-1);
+  if (premiere) {
+    openEasterEgg(premiere.easter_egg);
+    return;
+  }
+  for (const message of arrivals) {
+    // A message has an appearance when the rewrite explicitly allows decoration.
+    if (message.appearance && message.rewritten !== message.original && maybeOpenWordCatchGame(message.rewritten)) break;
+  }
 }
 
 function createConversation() {
@@ -779,7 +807,7 @@ composerExpand.addEventListener("click", () => {
   const endHeight = writer.offsetHeight;
   const styles = getComputedStyle(writer);
   const duration = parseFloat(styles.getPropertyValue("--motion-standard"));
-  if (startHeight !== endHeight && duration > 0) {
+  if (startHeight !== endHeight && duration > 0 && !composer.closest("#visual-novel")) {
     composerResize = writer.animate(
       [startHeight, endHeight].map((height) => ({ height: height + "px", minHeight: "0px", maxHeight: "none" })),
       { duration, easing: styles.getPropertyValue("--motion-ease").trim() },

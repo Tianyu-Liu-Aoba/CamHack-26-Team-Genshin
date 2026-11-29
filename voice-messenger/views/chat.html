@@ -6,17 +6,21 @@
     <meta name="theme-color" content="#f4efe7" />
     <title>Parlour</title>
     <link rel="stylesheet" href="/styles.css?v=page-motion" />
-    <link rel="stylesheet" href="/workspace.css?v=session-persona" />
+    <link rel="stylesheet" href="/workspace.css?v=ultra-replay" />
+    <link rel="stylesheet" href="/visual-novel.css?v=avatar-profiles" />
     <link rel="stylesheet" href="/color-profiles.css" />
     <link rel="stylesheet" href="/cutscenes.css" />
+    <link rel="stylesheet" href="/word-catch.css" />
     <script src="/common.js" defer></script>
     <script src="/color-profiles.js" defer></script>
     <script src="/preferences.js?v=playable-eggs" defer></script>
     <script src="/persona-import.js" defer></script>
-    <script src="/cutscenes.js" defer></script>
-    <script src="/easter-eggs.js?v=signature-scenes" defer></script>
+    <script src="/cutscenes.js?v=word-catch" defer></script>
+    <script src="/easter-eggs.js?v=ultra-replay" defer></script>
+    <script src="/word-catch.js" defer></script>
     <script src="/chat-menu.js" defer></script>
-    <script src="/app.js?v=session-persona" defer></script>
+    <script src="/app.js?v=word-catch" defer></script>
+    <script src="/visual-novel.js?v=avatar-profiles" defer></script>
   </head>
   <body>
     <main class="session-startup" id="session-startup" aria-busy="true"></main>
@@ -76,6 +80,7 @@
           <form class="composer" id="composer">
             <textarea id="message-input" rows="2" placeholder="Write a message…" aria-label="Message"></textarea>
             <div class="composer-footer">
+              <button type="button" class="icon-button" id="open-visual-novel" aria-label="Open visual novel" aria-haspopup="dialog" title="Visual novel"><span class="symbol" aria-hidden="true">add</span></button>
               <details class="voice-switch" id="voice-switch">
                 <summary id="voice-trigger"><span class="symbol" aria-hidden="true">auto_awesome</span><span id="voice-label">Choose voice</span><span id="intensity-label" class="intensity-label" hidden></span><span class="symbol" aria-hidden="true">expand_more</span></summary>
                 <div class="voice-sheet" inert>
@@ -83,10 +88,11 @@
                   <div id="voice-options" class="voice-options" aria-label="Voices"></div>
                   <fieldset class="voice-intensity" id="voice-intensity" data-level="medium" disabled>
                     <legend>Intensity</legend>
-                    <input class="intensity-slider" type="range" min="0" max="2" step="1" value="1" aria-label="Voice intensity" aria-valuetext="medium" />
+                    <input class="intensity-slider" type="range" min="0" max="3" step="1" value="1" aria-label="Voice intensity" aria-valuetext="medium" />
                     <div class="intensity-stops" aria-hidden="true">
-                      <span>Light</span><span>Medium</span><span>Heavy</span>
+                      <span>Light</span><span>Medium</span><span>Heavy</span><span>Ultra</span>
                     </div>
+                    <p class="ultra-help" id="ultra-help" hidden>Shares recent chat messages and the voices of the other participants with the AI provider so the rewrite fits this conversation.</p>
                   </fieldset>
                   <a href="/marketplace" data-route="/marketplace">Browse marketplace</a>
                 </div>
@@ -203,6 +209,80 @@
         </div>
       </main>
     </div>
+    <dialog class="visual-novel" id="visual-novel" aria-labelledby="visual-title">
+      <header class="visual-header">
+        <h2 id="visual-title" tabindex="-1"></h2>
+        <button type="button" class="visual-button" id="visual-character-toggle" aria-controls="visual-character" aria-expanded="false">Character</button>
+      </header>
+      <div class="visual-cast" id="visual-cast" aria-label="Characters in the conversation"></div>
+      <div class="visual-lower">
+        <section class="visual-dialogue" aria-label="Dialogue" id="visual-dialogue">
+          <div class="visual-nameplate"><strong id="visual-speaker"></strong><span id="visual-voice"></span></div>
+          <p id="visual-line" class="visual-line" tabindex="0" role="status"></p>
+        </section>
+        <section class="visual-history" id="visual-history" aria-labelledby="visual-history-title" hidden>
+          <h3 id="visual-history-title">History</h3>
+          <div id="visual-history-list" class="visual-history-list"></div>
+        </section>
+        <div class="visual-compose-host" id="visual-compose-host" hidden></div>
+      </div>
+      <footer class="visual-controls">
+        <button type="button" class="visual-button" id="visual-exit"><span class="symbol" aria-hidden="true">chat_bubble</span> Chat</button>
+        <div class="visual-navigation" aria-label="Dialogue navigation">
+          <button type="button" class="visual-button visual-icon" id="visual-prev" aria-label="Previous message" title="Previous message"><span class="visual-glyph" aria-hidden="true">‹</span></button>
+          <button type="button" class="visual-button" id="visual-history-toggle" aria-label="History" aria-controls="visual-history" aria-expanded="false"><span class="visual-glyph" aria-hidden="true">◷</span><span>History</span></button>
+          <button type="button" class="visual-button visual-icon" id="visual-next" aria-label="Next message" title="Next message"><span class="visual-glyph" aria-hidden="true">›</span></button>
+          <button type="button" class="visual-button" id="visual-latest" hidden>Latest</button>
+        </div>
+        <div class="visual-navigation">
+          <button type="button" class="visual-button visual-primary" id="visual-write">Reply</button>
+          <button type="button" class="visual-button visual-icon" id="visual-help-toggle" aria-label="Help" aria-controls="visual-help" aria-expanded="false" title="Help"><span class="visual-glyph visual-help-glyph" aria-hidden="true">?</span></button>
+        </div>
+      </footer>
+      <section class="visual-panel" id="visual-help" aria-label="Visual novel shortcuts" hidden>
+        <h3>Shortcuts</h3>
+        <dl>
+          <div><dt>Reply</dt><dd><kbd>/</kbd></dd></div>
+          <div><dt>History</dt><dd><kbd>↑</kbd></dd></div>
+          <div><dt>Previous or next message</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+          <div><dt>Close</dt><dd><kbd>Esc</kbd></dd></div>
+        </dl>
+      </section>
+      <section class="visual-panel" id="visual-character" aria-labelledby="visual-character-title" hidden>
+        <h3 id="visual-character-title">Your character</h3>
+        <div class="visual-character-options" id="visual-character-options" aria-label="Choose a character">
+          <button type="button" class="visual-button" data-character="generated" aria-pressed="false"><img src="/visual/avatar-0-neutral.webp" alt="" loading="lazy">Auto avatar</button>
+          <button type="button" class="visual-button" data-character="auburn" aria-pressed="false"><img src="/visual/auburn-modern-neutral.webp" alt="" loading="lazy">Auburn</button>
+          <button type="button" class="visual-button" data-character="custom" aria-pressed="false" disabled><span class="symbol" aria-hidden="true">upload</span>Custom</button>
+          <button type="button" class="visual-button" data-character="silver" aria-pressed="false" hidden><img alt="">Silver</button>
+        </div>
+        <div class="visual-character-options visual-profile-options" id="visual-profile-options" aria-label="Uploaded avatars" hidden></div>
+        <div class="visual-upload-actions">
+          <button type="button" class="visual-button visual-primary" id="visual-choose-file"><span class="symbol" aria-hidden="true">upload</span> Upload avatar</button>
+          <button type="button" class="visual-button" id="visual-rename-avatar" hidden>Rename avatar</button>
+        </div>
+        <input type="file" id="visual-upload" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden>
+        <details class="visual-avatar-library" id="visual-avatar-library">
+          <summary>Assistant avatars</summary>
+          <div class="visual-character-options" id="visual-library-options" aria-label="Shared assistant avatars"></div>
+        </details>
+        <label class="visual-live-expression">Live expression<select id="visual-live-expression"><option value="auto">Auto</option><option value="neutral">Neutral</option><option value="smile">Smile</option></select></label>
+        <details class="visual-portrait-variants">
+        <summary>Portrait variants</summary>
+        <div class="visual-portrait-slots">
+          <label>Portrait slot<select id="visual-outfit"><option value="base">Automatic costume</option><option value="costume" hidden>Current costume</option><option value="artwork" hidden>Original artwork</option><option value="modern">Modern</option><option value="period">Period</option><option value="fantasy">Fantasy</option></select></label>
+          <label>Portrait expression<select id="visual-expression"><option value="neutral">Neutral</option><option value="smile">Smile</option></select></label>
+        </div>
+        <div class="visual-upload-actions">
+          <button type="button" class="visual-button" id="visual-upload-variant">Upload portrait</button>
+          <button type="button" class="visual-button" id="visual-use-reference" hidden>Use profile reference</button>
+          <button type="button" class="visual-button" id="visual-use-neutral" hidden>Use saved neutral portrait</button>
+          <button type="button" class="visual-button" id="visual-remove-portrait" hidden>Remove image</button>
+        </div>
+        <p class="visual-upload-status" id="visual-upload-status" role="status"></p>
+        </details>
+      </section>
+    </dialog>
     <div class="chat-context-menu" id="chat-context-menu" role="menu" aria-label="Chat actions" hidden></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>

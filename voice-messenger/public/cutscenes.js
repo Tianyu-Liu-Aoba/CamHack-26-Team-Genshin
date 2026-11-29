@@ -31,7 +31,7 @@ const cutsceneArt = {
 };
 
 function mountCutscene(dialog, duration) {
-  if (document.querySelector("dialog[open]")) return;
+  if (document.querySelector("dialog[open]:not(#visual-novel)")) return;
   const previousFocus = document.activeElement;
   let closeTimer;
   const keepOpen = (time = duration) => {
@@ -46,7 +46,7 @@ function mountCutscene(dialog, duration) {
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  keepOpen();
+  if (duration !== undefined) keepOpen();
   return keepOpen;
 }
 

@@ -152,13 +152,15 @@ function renderSharedPersonas(personas) {
 }
 
 async function loadAdmin() {
-  const [providers, usage] = await Promise.all([
+  const [providers, usage, imageProvider] = await Promise.all([
     api("/admin/providers"),
     api("/admin/usage"),
+    imageProviderForm ? api("/admin/image-provider", { cache: "no-store" }) : null,
     loadAccounts(),
   ]);
   renderProviders(providers.providers);
   renderUsage(usage);
+  if (imageProvider) renderImageProvider(imageProvider);
 }
 
 async function loadAccounts() {
@@ -245,6 +247,36 @@ providerForm.addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+
+const imageProviderForm = document.querySelector("#codex-drawing-form");
+const removeImageProvider = document.querySelector("#remove-image-provider");
+
+function renderImageProvider({ configured }) {
+  document.querySelector("#image-provider-status").textContent = configured
+    ? "Avatar drawing is enabled through Codex." : "Uses the ChatGPT sign-in in Codex on the Parlour host.";
+  imageProviderForm.querySelector("[type=submit]").hidden = configured;
+  removeImageProvider.hidden = !configured;
+}
+
+async function updateImageProvider(action) {
+  const save = imageProviderForm.querySelector("[type=submit]");
+  save.disabled = removeImageProvider.disabled = true;
+  try {
+    await api("/admin/image-provider", action);
+    imageProviderForm.reset();
+    renderImageProvider(await api("/admin/image-provider", { cache: "no-store" }));
+  } catch (error) {
+    reportAdminError(error);
+  } finally {
+    save.disabled = removeImageProvider.disabled = false;
+  }
+}
+
+imageProviderForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  updateImageProvider({ method: "PUT" });
+});
+removeImageProvider?.addEventListener("click", () => updateImageProvider({ method: "DELETE" }));
 
 document.querySelector("#admin-sign-out").addEventListener("click", async () => {
   try {

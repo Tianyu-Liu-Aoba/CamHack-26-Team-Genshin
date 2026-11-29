@@ -100,11 +100,10 @@ function openEasterEgg(egg) {
   return showSignatureScene(egg);
 }
 
-function renderEasterEgg(egg, isNew) {
+function renderEasterEgg(egg) {
   const element = document.createElement("div");
   element.className = "message-egg";
   element.dataset.effect = egg.effect;
-  element.toggleAttribute("data-new", isNew);
   const prop = document.createElement("span");
   prop.className = "egg-inline-prop";
   prop.setAttribute("aria-hidden", "true");
@@ -126,7 +125,6 @@ function renderEasterEgg(egg, isNew) {
   play.addEventListener("click", () => openEasterEgg(egg));
   element.append(prop, copy, play);
   const burst = eggMotion(element, egg.scene.prop);
-  if (isNew) burst(19, "24%");
   if (egg.sound === "beethoven-fifth") {
     const motif = document.createElement("button");
     motif.type = "button";
@@ -136,5 +134,11 @@ function renderEasterEgg(egg, isNew) {
     motif.addEventListener("click", playMotif);
     element.append(motif);
   }
-  return element;
+  return {
+    element,
+    animateReveal() {
+      element.dataset.revealed = "";
+      burst(19, "24%");
+    },
+  };
 }
