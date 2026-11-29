@@ -27,12 +27,18 @@
     linear-gradient(180deg, #0c1024b0 0%, #09122218 26%, #0e14233d 52%, #0b0d1bf2 100%),
     var(--scene-background) center / cover no-repeat,
     #161a30;
+  transition: opacity var(--motion-standard) var(--motion-ease);
 }
+.visual-novel::backdrop { background: transparent; }
 .visual-novel:not([open]) { display: none; }
 .visual-novel[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   row-gap: 10px;
+}
+.visual-novel[data-leaving] { opacity: 0; }
+@starting-style {
+  .visual-novel[open] { opacity: 0; }
 }
 .visual-header, .visual-lower, .visual-controls {
   width: min(100%, 1060px);

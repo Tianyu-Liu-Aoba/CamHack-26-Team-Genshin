@@ -530,7 +530,7 @@
   }
 
   openButton.addEventListener("click", () => {
-    if (!activeConversation || scene.open) return;
+    if (!activeConversation || room) return;
     room = activeConversation;
     messages = room.messages ?? [];
     selectedId = undefined;
@@ -546,6 +546,8 @@
   });
 
   scene.addEventListener("close", () => {
+    delete scene.dataset.leaving;
+    scene.inert = false;
     requestVersion++;
     if (backlog.open) backlog.close();
     scene.querySelector(".visual-portrait-prep[open]")?.close();
@@ -563,7 +565,20 @@
     openButton.focus({ preventScroll: true });
   });
 
-  byId("visual-exit").addEventListener("click", () => scene.close());
+  function returnToChat() {
+    if (!scene.open || scene.hasAttribute("data-leaving")) return;
+    scene.dataset.leaving = "";
+    const fade = scene.getAnimations().find((animation) => animation.transitionProperty === "opacity");
+    if (!fade) {
+      scene.close();
+      return;
+    }
+    scene.inert = true;
+    const close = () => { if (scene.open && scene.hasAttribute("data-leaving")) scene.close(); };
+    fade.finished.then(close, close);
+  }
+
+  byId("visual-exit").addEventListener("click", returnToChat);
   reply.addEventListener("click", () => setWriting(!writing));
   historyButton.addEventListener("click", openHistory);
   previous.addEventListener("click", () => showMessage(messageIndex() - 1));
@@ -632,7 +647,7 @@
       const trigger = character.hidden ? helpButton : characterButton;
       setPanel(null);
       trigger.focus();
-    } else scene.close();
+    } else returnToChat();
   }
 
   scene.addEventListener("cancel", (event) => {
