@@ -5,6 +5,7 @@
   const byId = (id) => document.getElementById(id);
   const openButton = byId("open-visual-novel");
   const title = byId("visual-title");
+  const backdrop = byId("visual-backdrop");
   const castRoot = byId("visual-cast");
   const dialogue = byId("visual-dialogue");
   const speaker = byId("visual-speaker");
@@ -43,6 +44,10 @@
   const artworkOption = outfitSelect.querySelector('option[value="artwork"]');
   const removePortrait = byId("visual-remove-portrait");
   const uploadStatus = byId("visual-upload-status");
+  const redrawStatus = byId("visual-redraw");
+  const redrawMessage = byId("visual-redraw-message");
+  const redrawProgress = byId("visual-redraw-progress");
+  const redrawRetry = byId("visual-redraw-retry");
   const backlog = document.createElement("dialog");
   backlog.className = "visual-backlog";
   backlog.setAttribute("aria-labelledby", "visual-history-title");
@@ -75,10 +80,13 @@
   let updating = false;
   let previewingSlot = false;
   let libraryRequest;
+  let activeRedraw;
+  let changingBackdrop;
+  const redrawResults = new Map();
   const actors = new Map();
   const preparedUploads = new Map();
   const neckMeasurements = new Map();
-  const portraitTools = () => import("/visual-portrait-prep.js?v=avatar-profiles");
+  const portraitTools = () => import("/visual-portrait-prep.js?v=costume-redraws");
 
   const conversationPath = () => "/conversations/" + room.id + "/scene";
   const portraitPath = (userId, slot, expression) => `/api${conversationPath()}/portraits/${userId}/${slot}/${expression}`;
@@ -89,7 +97,7 @@
   const ownActor = () => cast.find((member) => member.id === currentUser.id);
   const ownPortraits = () => {
     const profile = ownActor()?.profile_id;
-    return profile ? profilePortraits.filter((portrait) => portrait.profile_id === profile)
+    return profile ? profilePortraits.filter((portrait) => portrait.profile_id === profile && portrait.revision !== "removed")
       : portraits.filter((portrait) => portrait.user_id === currentUser.id);
   };
   const costumeSlot = (costume) => `costume-${costume.artwork ?? costume.cut}-${costume.hue}`;
@@ -111,15 +119,17 @@
     const costume = outfit === member.outfit && member.costume
       ? member.costume : { cut: defaultCuts[outfit], hue: 0, badge: "" };
     if (member.profile_id) {
-      const slots = profilePortraits.filter((slot) => slot.profile_id === member.profile_id);
+      const slots = profilePortraits.filter((slot) => slot.profile_id === member.profile_id && slot.revision !== "removed");
       const find = (key) => slots.find((slot) => slot.outfit === key && slot.expression === expression)
         ?? slots.find((slot) => slot.outfit === key);
       const url = (slot) => `${profilePortraitPath(member, slot.outfit, slot.expression)}?v=${slot.revision}`;
       const preferred = previewing && ["artwork", "base"].includes(outfitSelect.value)
         ? outfitSelect.value : costumeSlot(costume);
       const chosen = find(preferred) ?? find(outfit) ?? find("base") ?? find("artwork") ?? slots[0];
-      if (chosen?.outfit === "base") return { image: url(chosen), costume };
-      if (chosen) return { image: url(chosen), framed: chosen.framed };
+      if (chosen?.outfit === "base") {
+        return { image: url(chosen), costume, preparation: chosen.revision === "silver-head-v1" ? "silver" : undefined };
+      }
+      if (chosen) return { image: url(chosen), framed: chosen.framed, badge: chosen.outfit === preferred ? costume.badge : undefined };
     }
     if (member.character === "custom") {
       const slots = portraits.filter((slot) => slot.user_id === member.id);
@@ -473,12 +483,76 @@
       privateSilver = result.private_silver;
       imageProvider = result.image_provider && result.costume_portraits;
       costumePortraits = result.costume_portraits;
+      if (changingBackdrop !== room) renderBackdrop(result.backdrop);
       renderCast();
       if (!character.hidden) renderSlots();
+      syncRedraw();
     } catch (error) {
       if (reportError && scene.open && version === requestVersion) showToast(error.message);
     }
   }
+
+  function redrawTarget() {
+    const actor = ownActor();
+    if (!scene.open || scene.inert || !imageProvider || !actor?.profile_id || !actor.costume) return;
+    const id = actor.profile_id;
+    const slot = costumeSlot(actor.costume);
+    return { id, slot, key: `${id}/${slot}` };
+  }
+
+  function syncRedraw() {
+    const target = redrawTarget();
+    const saved = target && profilePortraits.find((portrait) => portrait.profile_id === target.id
+      && portrait.outfit === target.slot && portrait.expression === "neutral");
+    const result = target && redrawResults.get(target.key);
+    if (target && !saved && !result && !activeRedraw && !updating) {
+      activeRedraw = target;
+      void redrawCostume(target);
+    }
+    const failure = target && !saved && result?.error;
+    const ready = saved && saved.revision !== "removed" && result?.readyUntil > Date.now();
+    const message = scene.open && (activeRedraw?.message || failure || (ready ? "Costume portrait ready." : ""));
+    redrawStatus.hidden = !message;
+    if (redrawMessage.textContent !== (message || "")) redrawMessage.textContent = message || "";
+    redrawRetry.hidden = !failure || Boolean(activeRedraw);
+  }
+
+  async function redrawCostume(target) {
+    let finishProgress;
+    target.message = "Preparing avatar reference…";
+    try {
+      const tools = await portraitTools();
+      const source = await loadPortraitBlob(referencePath(target.id), "Could not load the avatar reference.");
+      const reference = await tools.avatarReference(source);
+      target.message = "Drawing costume. Allow up to four minutes.";
+      finishProgress = tools.showDrawingProgress(redrawProgress);
+      syncRedraw();
+      const portrait = await tools.drawAvatarProfile(reference, `/api/scene/portraits/${target.slot}/neutral/draw`);
+      finishProgress();
+      finishProgress = undefined;
+      target.message = "Saving costume portrait…";
+      syncRedraw();
+      const png = await tools.encodeAvatarImage(portrait);
+      await api(portraitSlotPath(target.id, target.slot, "neutral"), {
+        method: "PUT", headers: { "If-None-Match": "*" }, body: JSON.stringify({ png, framed: false }),
+      }).catch((error) => { if (error.status !== 412) throw error; });
+      redrawResults.set(target.key, { readyUntil: Date.now() + 6000 });
+      window.setTimeout(syncRedraw, 6000);
+      await refreshCast();
+    } catch (error) {
+      redrawResults.set(target.key, { error: error.status === 429 ? "Codex is busy." : "Costume redraw failed." });
+    } finally {
+      finishProgress?.();
+      activeRedraw = undefined;
+      syncRedraw();
+    }
+  }
+
+  redrawRetry.addEventListener("click", () => {
+    const target = redrawTarget();
+    if (target) redrawResults.delete(target.key);
+    syncRedraw();
+  });
 
   function setPanel(panel) {
     previewingSlot = false;
@@ -529,6 +603,33 @@
     renderMessage();
   }
 
+  function renderBackdrop(value, loading = false) {
+    const choice = [...backdrop.options].find((option) => option.value === value) ?? backdrop.options[0];
+    backdrop.value = scene.dataset.backdrop = choice.value;
+    backdrop.disabled = loading;
+  }
+
+  backdrop.addEventListener("change", async () => {
+    if (!room || changingBackdrop === room) return;
+    const currentRoom = room;
+    const selection = backdrop.value;
+    changingBackdrop = currentRoom;
+    backdrop.disabled = true;
+    try {
+      const result = await api(conversationPath() + "/backdrop", {
+        method: "PUT", body: JSON.stringify({ backdrop: selection }),
+      });
+      if (scene.open && room === currentRoom) renderBackdrop(result.backdrop);
+    } catch (error) {
+      if (scene.open && room === currentRoom) {
+        renderBackdrop(scene.dataset.backdrop);
+        showToast(error.message);
+      }
+    } finally {
+      if (changingBackdrop === currentRoom) changingBackdrop = undefined;
+    }
+  });
+
   openButton.addEventListener("click", () => {
     if (!activeConversation || room) return;
     room = activeConversation;
@@ -536,6 +637,7 @@
     selectedId = undefined;
     voiceSwitch.open = false;
     title.textContent = room.title || "Conversation";
+    renderBackdrop(undefined, true);
     scene.append(toast);
     scene.showModal();
     renderMessage();
@@ -562,6 +664,7 @@
     preparedUploads.clear();
     neckMeasurements.clear();
     room = undefined;
+    syncRedraw();
     openButton.focus({ preventScroll: true });
   });
 
@@ -673,6 +776,7 @@
     } finally {
       updating = false;
       renderSlots();
+      syncRedraw();
     }
   }
 
@@ -726,13 +830,11 @@
 
   async function createAvatar(file) {
     const currentRoom = room;
-    const costume = ownActor()?.costume;
-    if (!costume) return;
-    const slot = costumeSlot(costume);
-    const drawUrl = imageProvider ? `/api/scene/portraits/${slot}/neutral/draw` : undefined;
+    if (!ownActor()) return;
     try {
       const tools = await portraitTools();
       const reference = await tools.avatarReference(file);
+      const framed = await tools.referenceHasBackdrop(reference);
       if (!scene.open || room !== currentRoom) return;
       const content = document.createElement("div");
       content.className = "visual-avatar-form";
@@ -744,32 +846,27 @@
       status.className = "visual-prep-hint";
       status.setAttribute("role", "status");
       content.append(thumbnail, avatarNameField(), status);
-      let prepared;
       const dialog = showDialog({
         title: "New avatar",
-        message: drawUrl ? "Codex will use this image to draw your avatar in the current costume." : undefined,
+        message: imageProvider ? "Codex uses this reference to draw costumes as you use them." : undefined,
         content,
         action: "Create avatar",
         onSubmit: async ({ name }) => {
           if (!name.trim()) throw Error("Enter an avatar name.");
-          status.textContent = "Preparing your avatar…";
+          status.textContent = "Saving your avatar…";
           try {
-            prepared ??= await tools.prepareAvatarProfile(reference, drawUrl);
-            const [original, png] = await Promise.all([
-              tools.encodeAvatarImage(reference),
-              tools.encodeAvatarImage(prepared.png),
-            ]);
+            const png = await tools.encodeAvatarImage(reference);
             await api("/scene/profiles", { method: "POST", body: JSON.stringify({
-              name, reference: original, outfit: prepared.drawn ? slot : "artwork",
-              expression: "neutral", portrait: { png, framed: prepared.framed },
+              name, reference: png, outfit: "artwork", expression: "neutral", portrait: { png, framed },
             }) });
             if (scene.open && room === currentRoom) {
-              outfitSelect.value = prepared.drawn ? "costume" : "artwork";
-              expressionSelect.value = "neutral";
               previewingSlot = false;
               await refreshCast(true);
+              outfitSelect.value = imageProvider ? "costume" : "artwork";
+              expressionSelect.value = "neutral";
+              renderSlots();
             }
-            showToast(drawUrl && !prepared.drawn ? "Avatar created with the uploaded artwork." : "Avatar created.");
+            showToast("Avatar created.");
           } finally {
             status.textContent = "";
           }

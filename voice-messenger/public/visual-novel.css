@@ -4,6 +4,7 @@
 
 .visual-novel {
   --scene-background: url("/visual/observatory.webp");
+  --scene-shade: linear-gradient(180deg, #0c1024b0 0%, #09122218 26%, #0e14233d 52%, #0b0d1bf2 100%);
   --scene-ink: #fff0dc;
   --scene-muted: #ddced6;
   --scene-gold: #ffd99c;
@@ -24,10 +25,17 @@
   color: var(--scene-ink);
   color-scheme: dark;
   background:
-    linear-gradient(180deg, #0c1024b0 0%, #09122218 26%, #0e14233d 52%, #0b0d1bf2 100%),
+    var(--scene-shade),
     var(--scene-background) center / cover no-repeat,
     #161a30;
   transition: opacity var(--motion-standard) var(--motion-ease);
+}
+.visual-novel[data-backdrop="glasshouse"] { --scene-background: url("/visual/glasshouse.webp"); }
+.visual-novel[data-backdrop="harbour"] { --scene-background: url("/visual/harbour.webp"); }
+.visual-novel[data-backdrop="courtyard"] { --scene-background: url("/visual/courtyard.webp"); }
+.visual-novel[data-backdrop="mountain-village"] { --scene-background: url("/visual/mountain-village.webp"); }
+.visual-novel:is([data-backdrop="courtyard"], [data-backdrop="mountain-village"]) {
+  --scene-shade: linear-gradient(180deg, #101224b3 0%, #29223910 27%, #25203430 59%, #0b0d1bed 100%);
 }
 .visual-novel::backdrop { background: transparent; }
 .visual-novel:not([open]) { display: none; }
@@ -61,6 +69,19 @@
   text-shadow: 0 2px 10px #050511;
 }
 .visual-header h2:focus:not(:focus-visible) { outline: 0; }
+.visual-room-heading { min-width: 0; }
+.visual-redraw, .visual-drawing-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  color: var(--scene-muted, var(--muted));
+  font-size: .84rem;
+}
+.visual-redraw { margin-top: 4px; }
+.visual-redraw[hidden], .visual-drawing-progress:empty { display: none; }
+.visual-drawing-progress progress { width: 76px; height: 8px; accent-color: var(--scene-gold, var(--violet)); }
+.visual-redraw .visual-button { min-height: 28px; padding: 3px 8px; }
 .visual-button {
   display: inline-flex;
   align-items: center;

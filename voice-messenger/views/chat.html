@@ -7,7 +7,7 @@
     <title>Parlour</title>
     <link rel="stylesheet" href="/styles.css?v=page-motion" />
     <link rel="stylesheet" href="/workspace.css?v=ultra-replay" />
-    <link rel="stylesheet" href="/visual-novel.css?v=view-transition" />
+    <link rel="stylesheet" href="/visual-novel.css?v=costume-redraws" />
     <link rel="stylesheet" href="/color-profiles.css" />
     <link rel="stylesheet" href="/cutscenes.css" />
     <link rel="stylesheet" href="/word-catch.css" />
@@ -20,7 +20,7 @@
     <script src="/word-catch.js" defer></script>
     <script src="/chat-menu.js" defer></script>
     <script src="/app.js?v=word-catch" defer></script>
-    <script src="/visual-novel.js?v=view-transition" defer></script>
+    <script src="/visual-novel.js?v=costume-redraws" defer></script>
   </head>
   <body>
     <main class="session-startup" id="session-startup" aria-busy="true"></main>
@@ -211,8 +211,28 @@
     </div>
     <dialog class="visual-novel" id="visual-novel" aria-labelledby="visual-title">
       <header class="visual-header">
-        <h2 id="visual-title" tabindex="-1"></h2>
-        <button type="button" class="visual-button" id="visual-character-toggle" aria-controls="visual-character" aria-expanded="false">Character</button>
+        <div class="visual-room-heading">
+          <h2 id="visual-title" tabindex="-1"></h2>
+          <div class="visual-redraw" id="visual-redraw" hidden>
+            <span id="visual-redraw-message" role="status"></span>
+            <div class="visual-drawing-progress" id="visual-redraw-progress"></div>
+            <button type="button" class="visual-button" id="visual-redraw-retry" hidden>Retry redraw</button>
+          </div>
+        </div>
+        <div class="visual-navigation">
+          <select class="visual-button" id="visual-backdrop" aria-label="Conversation backdrop" title="Backdrop for everyone in the conversation" disabled>
+            <optgroup label="Evening">
+              <option value="observatory">Observatory</option>
+              <option value="glasshouse">Glasshouse</option>
+              <option value="harbour">Harbour</option>
+            </optgroup>
+            <optgroup label="Daytime">
+              <option value="courtyard">Courtyard</option>
+              <option value="mountain-village">Mountain village</option>
+            </optgroup>
+          </select>
+          <button type="button" class="visual-button" id="visual-character-toggle" aria-controls="visual-character" aria-expanded="false">Character</button>
+        </div>
       </header>
       <div class="visual-cast" id="visual-cast" aria-label="Characters in the conversation"></div>
       <div class="visual-lower">

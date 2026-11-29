@@ -53,6 +53,14 @@ impl SilverAvatar {
     fn belongs_to(&self, user_id: &str) -> bool {
         user_id.parse::<Uuid>().is_ok_and(|id| id == self.owner_id)
     }
+
+    fn profile_id(&self) -> String {
+        format!("silver-{}", self.owner_id)
+    }
+
+    pub(crate) async fn import_profile(&self, db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+        avatar_profiles::import_silver(db, self).await
+    }
 }
 
 #[derive(Deserialize)]
@@ -75,6 +83,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(avatar_profiles::routes())
         .merge(image_provider::routes())
         .route("/conversations/{id}/scene", get(cast))
+        .route("/conversations/{id}/scene/backdrop", put(set_backdrop))
         .route("/conversations/{id}/scene/expression", put(set_expression))
         .route(
             "/conversations/{id}/scene/portraits/{user_id}/{outfit}/{expression}",
@@ -179,6 +188,13 @@ async fn cast(
 ) -> Result<Json<Value>, ApiError> {
     let viewer = signed_in_user(&state, &headers).await?;
     ensure_member(&state, &conversation_id, &viewer.id).await?;
+    let backdrop = sqlx::query_scalar::<_, String>(
+        "SELECT backdrop FROM visual_scene_backdrops WHERE conversation_id=?",
+    )
+    .bind(&conversation_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
     let members = sqlx::query_as::<_, CastMember>(
         "SELECT u.id, u.username, vc.character, p.id AS persona_id, p.name AS persona, p.typography, ap.id AS profile_id,
                 COALESCE(ve.expression, 'auto') AS expression
@@ -237,13 +253,15 @@ async fn cast(
             }})
         })
         .collect::<Vec<_>>();
-    let private_silver = state
-        .silver
-        .as_ref()
-        .is_some_and(|avatar| avatar.belongs_to(&viewer.id));
+    let private_silver = state.silver.as_ref().is_some_and(|avatar| {
+        avatar.belongs_to(&viewer.id)
+            && !profiles
+                .iter()
+                .any(|profile| profile.id == avatar.profile_id())
+    });
     let image_provider = image_provider::configured(&state).await?;
     Ok(Json(
-        json!({"cast":cast,"portraits":portraits,"private_silver":private_silver,"image_provider":image_provider,"costume_portraits":true,"profiles":profiles,"profile_portraits":profile_portraits}),
+        json!({"cast":cast,"backdrop":backdrop.as_deref().unwrap_or("observatory"),"portraits":portraits,"private_silver":private_silver,"image_provider":image_provider,"costume_portraits":true,"profiles":profiles,"profile_portraits":profile_portraits}),
     ))
 }
 
@@ -255,6 +273,37 @@ struct CharacterChoice {
 #[derive(Deserialize)]
 struct ExpressionChoice {
     expression: String,
+}
+
+#[derive(Deserialize)]
+struct BackdropChoice {
+    backdrop: String,
+}
+
+async fn set_backdrop(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<String>,
+    Json(choice): Json<BackdropChoice>,
+) -> Result<Json<Value>, ApiError> {
+    let user = signed_in_user(&state, &headers).await?;
+    ensure_member(&state, &conversation_id, &user.id).await?;
+    if !matches!(
+        choice.backdrop.as_str(),
+        "observatory" | "glasshouse" | "harbour" | "courtyard" | "mountain-village"
+    ) {
+        return Err(ApiError::bad("Choose an available scene backdrop."));
+    }
+    sqlx::query(
+        "INSERT INTO visual_scene_backdrops(conversation_id,backdrop) VALUES(?,?)
+         ON CONFLICT(conversation_id) DO UPDATE SET backdrop=excluded.backdrop",
+    )
+    .bind(&conversation_id)
+    .bind(&choice.backdrop)
+    .execute(&state.db)
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(json!({"backdrop":choice.backdrop})))
 }
 
 async fn set_expression(
@@ -289,17 +338,22 @@ async fn choose_character(
     Json(choice): Json<CharacterChoice>,
 ) -> Result<Json<Value>, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
-    let private_silver = choice.character == "silver"
-        && state
+    let mut character = choice.character;
+    if character == "silver" {
+        if let Some(avatar) = state
             .silver
             .as_ref()
-            .is_some_and(|avatar| avatar.belongs_to(&user.id));
-    let profile = if let Some(id) = choice.character.strip_prefix("profile:") {
+            .filter(|avatar| avatar.belongs_to(&user.id))
+        {
+            character = format!("profile:{}", avatar.profile_id());
+        }
+    }
+    let profile = if let Some(id) = character.strip_prefix("profile:") {
         avatar_profiles::owns(&state, &user.id, id).await?
     } else {
         false
     };
-    if !private_silver && !profile && !selectable_character(&choice.character) {
+    if !profile && !selectable_character(&character) {
         return Err(ApiError::bad("Choose one of the available characters."));
     }
     let result = sqlx::query(
@@ -308,8 +362,8 @@ async fn choose_character(
          ON CONFLICT(user_id) DO UPDATE SET character=excluded.character",
     )
     .bind(&user.id)
-    .bind(&choice.character)
-    .bind(&choice.character)
+    .bind(&character)
+    .bind(&character)
     .bind(&user.id)
     .execute(&state.db)
     .await
@@ -467,9 +521,10 @@ async fn portrait(
         if viewer.id != user_id
             && !sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM conversation_members m JOIN users u ON u.id=m.user_id
-              JOIN visual_selected_characters vc ON vc.user_id=u.id AND vc.character='silver'
+              JOIN visual_selected_characters vc ON vc.user_id=u.id AND vc.character IN ('silver',?)
               WHERE m.conversation_id=? AND u.id=? AND u.disabled=0)",
             )
+            .bind(format!("profile:{}", avatar.profile_id()))
             .bind(&conversation_id)
             .bind(&user_id)
             .fetch_one(&state.db)

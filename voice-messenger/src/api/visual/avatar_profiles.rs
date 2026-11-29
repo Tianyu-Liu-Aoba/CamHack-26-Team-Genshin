@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::Response,
     routing::{get, patch, post},
 };
@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::{MAX_PORTRAIT_BYTES, image_response, portrait_table, validate_portrait_png};
+use super::{
+    MAX_PORTRAIT_BYTES, SilverAvatar, image_response, portrait_table, validate_portrait_png,
+};
 use crate::{
     AppState,
     api::{ApiError, ensure_member, signed_in_user},
@@ -38,8 +40,51 @@ pub(super) fn routes() -> Router<AppState> {
 
 #[derive(FromRow, Serialize)]
 pub(super) struct AvatarProfile {
-    id: String,
+    pub(super) id: String,
     name: String,
+}
+
+pub(super) async fn import_silver(
+    db: &sqlx::SqlitePool,
+    avatar: &SilverAvatar,
+) -> sqlx::Result<()> {
+    let owner = avatar.owner_id.to_string();
+    let id = avatar.profile_id();
+    let mut tx = db.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT OR IGNORE INTO visual_avatar_profiles(id,user_id,name,reference_png)
+         SELECT ?,id,'Silver',? FROM users WHERE id=?",
+    )
+    .bind(&id)
+    .bind(avatar.neutral.as_ref())
+    .bind(&owner)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() > 0 {
+        for (index, (expression, head)) in [("neutral", &avatar.neutral), ("smile", &avatar.smile)]
+            .into_iter()
+            .enumerate()
+        {
+            sqlx::query("INSERT INTO visual_profile_portraits(profile_id,outfit,expression,revision,framed,png) VALUES(?,'base',?,'silver-head-v1',0,?)")
+                .bind(&id).bind(expression).bind(head.as_ref()).execute(&mut *tx).await?;
+            if let Some(cape) = &avatar.cape {
+                sqlx::query("INSERT INTO visual_profile_portraits(profile_id,outfit,expression,revision,framed,png) VALUES(?,'costume-wizard-0',?,'silver-cape-v1',0,?)")
+                    .bind(&id).bind(expression).bind(cape[index].as_ref()).execute(&mut *tx).await?;
+            }
+        }
+    }
+    sqlx::query(
+        "INSERT INTO visual_avatar_choices(user_id,character)
+         SELECT ap.user_id,'profile:'||ap.id FROM visual_avatar_profiles ap
+         JOIN visual_selected_characters vc ON vc.user_id=ap.user_id AND vc.character='silver'
+         WHERE ap.id=? AND ap.user_id=?
+         ON CONFLICT(user_id) DO UPDATE SET character=excluded.character",
+    )
+    .bind(&id)
+    .bind(&owner)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 #[derive(FromRow, Serialize)]
@@ -205,7 +250,7 @@ async fn reference(
     .await
     .map_err(ApiError::internal)?
     .ok_or_else(ApiError::not_found)?;
-    Ok(image_response("image/png", png.into()))
+    Ok(stored_image(png))
 }
 
 async fn save_variant(
@@ -216,13 +261,19 @@ async fn save_variant(
 ) -> Result<StatusCode, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     validate_slot(&outfit, &expression)?;
+    let insert_only = headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|value| value == "*");
     let result = sqlx::query(
         "INSERT INTO visual_profile_portraits(profile_id,outfit,expression,revision,framed,png)
          SELECT id,?,?,?,?,? FROM visual_avatar_profiles WHERE id=? AND user_id=?
-         ON CONFLICT(profile_id,outfit,expression) DO UPDATE SET revision=excluded.revision,framed=excluded.framed,png=excluded.png",
+         ON CONFLICT(profile_id,outfit,expression) DO UPDATE SET revision=excluded.revision,framed=excluded.framed,png=excluded.png WHERE NOT ?",
     ).bind(outfit).bind(expression).bind(Uuid::new_v4().to_string()).bind(input.framed).bind(decode_png(&input.png)?)
-        .bind(id).bind(&user.id).execute(&state.db).await.map_err(ApiError::internal)?;
+        .bind(&id).bind(&user.id).bind(insert_only).execute(&state.db).await.map_err(ApiError::internal)?;
     if result.rows_affected() == 0 {
+        if insert_only && owns(&state, &user.id, &id).await? {
+            return Ok(StatusCode::PRECONDITION_FAILED);
+        }
         return Err(ApiError::not_found());
     }
     Ok(StatusCode::NO_CONTENT)
@@ -235,10 +286,16 @@ async fn remove_variant(
 ) -> Result<StatusCode, ApiError> {
     let user = signed_in_user(&state, &headers).await?;
     validate_slot(&outfit, &expression)?;
-    let changed = sqlx::query(
-        "DELETE FROM visual_profile_portraits WHERE profile_id=? AND outfit=? AND expression=?
+    // Keep a marker for removed redraws so switching away and back respects the removal.
+    let operation = if expression == "neutral" && super::costume_slot(&outfit).is_some() {
+        "UPDATE visual_profile_portraits SET revision='removed',framed=0,png=X''"
+    } else {
+        "DELETE FROM visual_profile_portraits"
+    };
+    let changed = sqlx::query(&format!(
+        "{operation} WHERE profile_id=? AND outfit=? AND expression=? AND revision<>'removed'
          AND EXISTS(SELECT 1 FROM visual_avatar_profiles ap WHERE ap.id=profile_id AND ap.user_id=?)",
-    ).bind(id).bind(outfit).bind(expression).bind(&user.id).execute(&state.db).await.map_err(ApiError::internal)?;
+    )).bind(id).bind(outfit).bind(expression).bind(&user.id).execute(&state.db).await.map_err(ApiError::internal)?;
     if changed.rows_affected() == 0 {
         return Err(ApiError::not_found());
     }
@@ -256,9 +313,18 @@ async fn portrait(
     let png: Vec<u8> = sqlx::query_scalar(
         "SELECT vp.png FROM visual_profile_portraits vp JOIN visual_avatar_profiles ap ON ap.id=vp.profile_id
          JOIN conversation_members m ON m.user_id=ap.user_id JOIN users u ON u.id=m.user_id
-         WHERE m.conversation_id=? AND u.disabled=0 AND ap.user_id=? AND vp.profile_id=? AND vp.outfit=? AND vp.expression=?
+         WHERE m.conversation_id=? AND u.disabled=0 AND ap.user_id=? AND vp.profile_id=? AND vp.outfit=? AND vp.expression=? AND vp.revision<>'removed'
            AND (ap.user_id=? OR EXISTS(SELECT 1 FROM visual_selected_characters vc WHERE vc.user_id=ap.user_id AND vc.character='profile:'||ap.id))",
     ).bind(room).bind(user_id).bind(id).bind(outfit).bind(expression).bind(&viewer.id)
         .fetch_optional(&state.db).await.map_err(ApiError::internal)?.ok_or_else(ApiError::not_found)?;
-    Ok(image_response("image/png", png.into()))
+    Ok(stored_image(png))
+}
+
+fn stored_image(image: Vec<u8>) -> Response {
+    let media = if image.starts_with(b"RIFF") && image.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else {
+        "image/png"
+    };
+    image_response(media, image.into())
 }

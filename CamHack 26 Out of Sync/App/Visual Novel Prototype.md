@@ -4,15 +4,15 @@ The `Visual` branch adds a fullscreen scene for an existing conversation. **+** 
 
 The visual novel uses the live conversation and updates the cast while it is open. Its independent wardrobe and expression choices draw from the layered sprite approach in Ren’Py. The scene runs in the browser with Parlour’s existing authentication and chat APIs. [Ren’Py dialogue](https://www.renpy.org/doc/html/dialogue.html) · [Ren’Py layered images](https://www.renpy.org/doc/html/layeredimage.html)
 
-The observatory is the scene’s own backdrop. Conversation wallpapers appear in standard chat.
+The scene opens in the Observatory by default. The backdrop picker offers the Glasshouse and Harbour at dusk and the Courtyard and Mountain village in daylight. Anyone in the conversation can change the shared location. Conversation wallpapers appear in standard chat.
 
 ## Characters and clothes
 
-- **Auto avatar** combines illustrated heads, hair colours, and accessories using the account ID. The character is consistent across conversations and devices. **Auburn** comes from `Anime Character Sketch.png`. Only Silver’s owner can select it, and conversation partners can see it while selected.
+- **Auto avatar** combines illustrated heads, hair colours, and accessories using the account ID. The character is consistent across conversations and devices. **Auburn** comes from `Anime Character Sketch.png`. Silver appears as a private, renameable profile for its owner, and conversation partners can see its portrait while selected.
 - **Assistant avatars** is a shared library with DeepSeek, Qwen, Grok, GPT, Claude, Gemini, Kimi, GLM, and Doubao. Each character folder contains a JSON definition and neutral and smiling sprites. A member can pair any library avatar with their chosen voice. [Character files](../../voice-messenger/public/visual/characters/)
 - Each familiar persona has a costume silhouette, palette, and emblem. For example, Confucian wears a scholar’s robe, Caesar a toga, and Dracula a high-collared cape. Uploaded personas get a repeatable costume combination. The speaker smiles for cues such as “thank you” or a smiling emoji. The active speaker moves gently, following Parlour’s reduced-motion setting and the browser preference.
 - **Automatic costume** uses a preview to remove flat backgrounds and set the neckline. The browser aligns the head to the collar and prepares a PNG locally. Add a neutral version and, optionally, a smile. Full-portrait slots for Modern, Period, and Fantasy also use the upload preview. Choose a slot and select **Remove image** to delete it.
-- **Redraw with Codex** is available in the preview when avatar drawing is enabled in Admin. The local Codex CLI uses the host’s ChatGPT sign-in. A full portrait saved under **Current costume** returns whenever that outfit is selected. [Portrait prompt](../../voice-messenger/prompts/portrait-template.md)
+- When avatar drawing is enabled in Admin, the local Codex CLI uses the host’s ChatGPT sign-in to draw each custom avatar’s current costume on demand. Parlour keeps the previous artwork visible, shows redraw progress, and saves each completed costume portrait for reuse. Advanced portrait variants also offer manual redraw. [Portrait prompt](../../voice-messenger/prompts/portrait-template.md)
 - **Live expression** sets Auto, Neutral, or Smile for the participant in the current conversation. Other members see it when their cast refreshes. The portrait expression picker previews the selected upload slot.
 - Character choice and uploads are saved per account. Other members can see a user’s portraits while that user has selected **Custom**. The outfit follows each member’s selected tone in that conversation.
 

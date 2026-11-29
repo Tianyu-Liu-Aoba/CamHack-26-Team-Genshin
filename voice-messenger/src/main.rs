@@ -101,6 +101,7 @@ async fn initialize_database() -> Result<SqlitePool, Box<dyn std::error::Error>>
         "CREATE TABLE IF NOT EXISTS visual_avatar_choices (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, character TEXT NOT NULL)",
         "CREATE VIEW IF NOT EXISTS visual_selected_characters AS SELECT user_id,character FROM visual_avatar_choices UNION ALL SELECT old.user_id,old.character FROM visual_characters old WHERE NOT EXISTS (SELECT 1 FROM visual_avatar_choices choice WHERE choice.user_id=old.user_id)",
         "CREATE TABLE IF NOT EXISTS visual_expressions (conversation_id TEXT NOT NULL, user_id TEXT NOT NULL, expression TEXT NOT NULL CHECK(expression IN ('auto','neutral','smile')), PRIMARY KEY(conversation_id,user_id), FOREIGN KEY(conversation_id,user_id) REFERENCES conversation_members(conversation_id,user_id) ON DELETE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS visual_scene_backdrops (conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE, backdrop TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS visual_codex_drawing (id INTEGER PRIMARY KEY CHECK(id=1))",
         "CREATE TABLE IF NOT EXISTS visual_avatar_profiles (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, reference_png BLOB NOT NULL)",
         "CREATE TABLE IF NOT EXISTS visual_profile_portraits (profile_id TEXT NOT NULL REFERENCES visual_avatar_profiles(id) ON DELETE CASCADE, outfit TEXT NOT NULL, expression TEXT NOT NULL CHECK(expression IN ('neutral','smile')), revision TEXT NOT NULL, framed INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(profile_id,outfit,expression))",
@@ -148,6 +149,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
+    if let Some(avatar) = &silver {
+        avatar.import_profile(&db).await?;
+    }
     let state = AppState {
         db,
         http: Client::builder()

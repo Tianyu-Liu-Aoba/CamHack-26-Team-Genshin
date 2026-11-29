@@ -48,13 +48,13 @@ Press **+** at the bottom left of the composer to open the current chat as a sce
 
 Each account gets a consistent generated avatar. Under **Character**, choose **Auto avatar**, **Auburn**, one of the nine **Assistant avatars**, or your own artwork. Any avatar can use any persona costume. **Live expression** shares your choice of Auto, Neutral, or Smile with the conversation.
 
-In **Character**, choose **Upload avatar**, pick an image, and enter a name. Parlour creates and selects the avatar profile. **Rename avatar** changes the name later. Under **Admin → Avatar drawing**, enable Codex drawing to prepare a complete bust in the current costume automatically. When drawing is unavailable, Parlour uses the uploaded artwork as the portrait. Codex runs on the host with its existing ChatGPT sign-in. Set `VOICE_MESSENGER_CODEX_PATH` if `codex` is outside the server’s PATH. [Portrait prompt](prompts/portrait-template.md)
+In **Character**, choose **Upload avatar**, pick an image, and enter a name. Parlour saves and selects the avatar immediately. **Rename avatar** changes the name later. With **Admin → Avatar drawing** enabled, Codex draws a complete bust the first time you use each costume with a custom profile. The scene shows progress while the previous portrait remains visible. Finished costume portraits are saved for reuse. Codex runs on the host with its existing ChatGPT sign-in. Set `VOICE_MESSENGER_CODEX_PATH` if `codex` is outside the server’s PATH. [Portrait prompt](prompts/portrait-template.md)
 
-The private Silver option uses `silver-head-neutral.webp` and `silver-head-smile.webp` in `data/private-avatars/silver`. Set `owner-id` in that directory to the owner’s Parlour account ID. The owner can select Silver, and their conversation partners can see it while selected.
+On startup, Parlour imports Silver as a private, renameable custom profile for the account listed in `data/private-avatars/silver/owner-id`. It uses `silver-head-neutral.webp` and `silver-head-smile.webp` and imports the matching cape portraits when available. Conversation partners see the selected portrait while the profile is active.
 
 **Portrait variants** gives optional control over wardrobe and expression for a saved avatar. **Use profile reference** reuses the original upload, and a saved neutral portrait can be used to draw a matching smile. References stay in the owner's account. Conversation partners can see the portrait from the profile currently selected.
 
-Visual Novel uses its own observatory backdrop. The conversation wallpaper applies to the standard chat view. Artwork is served locally. [Prototype notes and artwork prompts](<../CamHack 26 Out of Sync/App/Visual Novel Prototype.md>)
+The Visual Novel backdrop picker offers the Observatory, Glasshouse, and Harbour in the evening, and the Courtyard and Mountain village in daylight. Any participant can change the saved backdrop for everyone in the conversation. Chat wallpaper is a separate setting. [Prototype notes and artwork prompts](<../CamHack 26 Out of Sync/App/Visual Novel Prototype.md>)
 
 ## Settings and personas
 

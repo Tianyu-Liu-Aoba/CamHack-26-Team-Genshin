@@ -284,23 +284,42 @@ async function requestDrawing(url, png, expressionEdit, signal) {
   const response = await fetch(url, { method: "POST", headers, body: png, signal });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw Error(body.error ?? "Could not redraw the avatar.");
+    const error = Error(body.error ?? "Could not redraw the avatar.");
+    error.status = response.status;
+    throw error;
   }
   return decodePortrait(await response.blob());
 }
 
-export async function prepareAvatarProfile(reference, drawUrl) {
-  if (drawUrl) {
-    try {
-      const drawing = await requestDrawing(drawUrl, reference, false);
-      return { png: await toPng(framePortrait(drawing, alphaBounds(drawing), false, 100)),
-        framed: hasOpaqueBackdrop(drawing), drawn: true };
-    } catch {
-      // The uploaded artwork is still a complete portrait if the redraw is unavailable.
-    }
-  }
-  const source = await decodePortrait(reference);
-  return { png: reference, framed: hasOpaqueBackdrop(source), drawn: false };
+export async function referenceHasBackdrop(reference) {
+  return hasOpaqueBackdrop(await decodePortrait(reference));
+}
+
+export async function drawAvatarProfile(reference, drawUrl) {
+  const drawing = await requestDrawing(drawUrl, reference, false);
+  const clean = clearFlatBackdrop(drawing);
+  if (hasOpaqueBackdrop(clean)) throw Error("Codex returned a portrait with a background.");
+  return toPng(framePortrait(clean, alphaBounds(clean), false, 100));
+}
+
+export function showDrawingProgress(container) {
+  const progress = document.createElement("progress");
+  progress.setAttribute("aria-label", "Avatar redraw");
+  const timing = document.createElement("span");
+  timing.setAttribute("aria-hidden", "true");
+  const start = performance.now();
+  const updateTime = () => {
+    const seconds = Math.floor((performance.now() - start) / 1000);
+    timing.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} elapsed · up to 4 min`;
+  };
+  updateTime();
+  container.append(progress, timing);
+  const timer = setInterval(updateTime, 1000);
+  return () => {
+    clearInterval(timer);
+    progress.remove();
+    timing.remove();
+  };
 }
 
 export function encodeAvatarImage(blob) {
@@ -331,6 +350,7 @@ export async function preparePortrait(file, { automatic, scene, drawUrl, express
       <button type="button" class="visual-button" id="visual-draw-avatar">${expressionEdit ? "Draw matching smile" : "Redraw with Codex"}</button>
       <button type="button" class="visual-button" id="visual-restore-avatar" hidden>Restore original</button>
       <p class="visual-prep-hint" role="status"></p>
+      <div class="visual-drawing-progress"></div>
     </div>
     <form method="dialog" class="visual-prep-actions">
       <button class="visual-button" value="cancel">Cancel</button>
@@ -345,6 +365,7 @@ export async function preparePortrait(file, { automatic, scene, drawUrl, express
   const restore = editor.querySelector("#visual-restore-avatar");
   const useAvatar = editor.querySelector('[value="use"]');
   const status = editor.querySelector("[role=status]");
+  const progress = editor.querySelector(".visual-drawing-progress");
   const controller = new AbortController();
 
   let result;
@@ -389,7 +410,8 @@ export async function preparePortrait(file, { automatic, scene, drawUrl, express
 
   drawButton.addEventListener("click", async () => {
     drawButton.disabled = restore.disabled = useAvatar.disabled = true;
-    status.textContent = "Drawing your avatar…";
+    status.textContent = "Drawing your avatar. Allow up to four minutes.";
+    const finishProgress = showDrawingProgress(progress);
     try {
       const canvas = await requestDrawing(drawUrl, await toPng(original), expressionEdit, controller.signal);
       if (!editor.open) return;
@@ -398,6 +420,7 @@ export async function preparePortrait(file, { automatic, scene, drawUrl, express
     } catch (error) {
       if (editor.open) status.textContent = error.message;
     } finally {
+      finishProgress();
       drawButton.disabled = restore.disabled = false;
       useAvatar.disabled = expressionEdit && !redrawn;
     }
